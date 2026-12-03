@@ -9,81 +9,117 @@
 </head>
 <body>
 
-<div class="panel">
-  <h1>Simulador de Órbitas</h1>
-  <div class="icongrid">
-    <button class="sq" id="btnHelp" title="Cómo jugar: controles y gestos básicos">Jugar</button>
-    <button class="sq" id="btnSys" title="Resumen del sistema: física, colisiones, llamaradas y nombres">Sistema</button>
-    <button class="sq active" id="lyTrails" title="Líneas de órbita: elipse completa de cada cuerpo alrededor de su atraedor">Órbitas</button>
-    <button class="sq active" id="lyArrows" title="Vectores de velocidad: flecha que indica la velocidad actual de cada cuerpo">Vectores</button>
-    <button class="sq active" id="lyPredict" title="Órbita prevista: trazo discontinuo que se dibuja mientras arrastras">Predicción</button>
-    <button class="sq active" id="lyFlare" title="Llamaradas solares: pulsos aleatorios y destellos al absorber cuerpos">Llamaradas</button>
-  </div>
-  <div id="leftInfo" class="infocard"></div>
-  <div class="readout">
-    <span>Tamaño: <b id="sizeVal">6</b> px</span>
-    <span>Masa: <b id="massVal">1.0</b></span>
-  </div>
-  <div class="readout">
-    <span>Zoom: <b id="zoomVal">0.22</b>x</span>
-    <span>Cuerpos: <b id="bodyVal">0</b></span>
-  </div>
-  <div class="btnrow">
-    <button id="btnPause" class="ghost">Pausa</button>
-    <button id="btnReset" class="ghost">Reiniciar</button>
-    <button id="btnClear" class="ghost">Borrar</button>
+<!-- ===== Panel izquierdo: SOLO capas ===== -->
+<div class="panel left">
+  <h1><span class="emoji">🪐</span> Órbitas</h1>
+  <div class="label">Capas</div>
+  <div class="layergrid">
+    <button class="layer active" id="lyTrails" title="Líneas de órbita: dibuja la elipse completa de cada cuerpo alrededor de su atraedor (la estrella o un planeta dominante).">
+      <span class="emoji">🪐</span><span class="lbl">Órbitas</span>
+    </button>
+    <button class="layer active" id="lyArrows" title="Vectores de velocidad: flecha en cada cuerpo que indica su dirección y magnitud actuales.">
+      <span class="emoji">➡️</span><span class="lbl">Vectores</span>
+    </button>
+    <button class="layer active" id="lyPredict" title="Órbita prevista: mientras arrastras para dibujar, un trazo discontinuo anticipa la órbita resultante.">
+      <span class="emoji">🔮</span><span class="lbl">Predicción</span>
+    </button>
+    <button class="layer active" id="lyFlare" title="Llamaradas solares: pulsos naranjas de la estrella, aleatorios y más potentes al absorber cuerpos.">
+      <span class="emoji">🔥</span><span class="lbl">Llamaradas</span>
+    </button>
   </div>
 </div>
 
+<!-- ===== Panel derecho: controles + ventanas ===== -->
 <div class="panel right">
   <h2>Herramientas</h2>
-  <div class="icongrid">
-    <button class="sq active" id="btnCreate" title="Dibujar cuerpos: mantén el clic izquierdo y arrastra para fijar posición y velocidad">Dibujar</button>
-    <button class="sq" id="btnSelect" title="Seleccionar: clic sobre un cuerpo para abrir sus datos orbitales (actual, media, máximo, mínimo)">Seleccionar</button>
-    <button class="sq" id="btnList" title="Lista de cuerpos: planetas y lunas ordenados de mayor a menor tamaño, con estadísticas y vueltas">Cuerpos</button>
-    <button class="sq" id="btnLog" title="Registro histórico del sistema: eventos de creación, fusiones, lunas, impactos y escapes; se puede descargar">Registro</button>
-  </div>
-  <div id="bodyList" class="infocard" style="display:none"></div>
-  <div id="logPanel" class="infocard" style="display:none">
-    <div class="btnrow"><button id="btnLogDownload" class="ghost">Descargar registro (.txt)</button></div>
-    <div id="logEntries"></div>
-  </div>
-  <div class="btnrow">
-    <button id="btnZoomIn">+ Zoom</button>
-    <button id="btnZoomOut">− Zoom</button>
-    <button id="btnCenter" class="ghost">Centrar</button>
+  <div class="toolgrid">
+    <button class="tool active" id="btnCreate" title="Dibujar cuerpos: mantén el clic izquierdo y arrastra para fijar posición y velocidad. Rueda = tamaño.">
+      <span class="emoji">✏️</span><span class="lbl">Dibujar</span>
+    </button>
+    <button class="tool" id="btnSelect" title="Seleccionar: pulsa un cuerpo para abrir su ficha de datos orbitales.">
+      <span class="emoji">🎯</span><span class="lbl">Seleccionar</span>
+    </button>
   </div>
 
-  <div id="infoPanel" style="display:none">
-    <h2>Datos del cuerpo seleccionado</h2>
-    <div class="field"><span>Nombre</span><b id="selName">—</b></div>
+  <div class="readout">
+    <span>Tamaño <b id="sizeVal">6</b> px</span>
+    <span>Masa <b id="massVal">1.0</b></span>
+  </div>
+  <div class="readout">
+    <span>Zoom <b id="zoomVal">0.10</b>×</span>
+    <span>Cuerpos <b id="bodyVal">0</b></span>
+  </div>
+
+  <div class="btnrow">
+    <button id="btnZoomIn" class="ghost" title="Acercar">＋</button>
+    <button id="btnZoomOut" class="ghost" title="Alejar">−</button>
+    <button id="btnCenter" class="ghost" title="Centrar en la estrella">Centrar</button>
+  </div>
+
+  <div class="label">Ventanas</div>
+  <div class="wingrid">
+    <button class="winbtn" id="btnHelp" title="Cómo jugar: controles y gestos básicos">
+      <span class="emoji">📖</span><span class="lbl">Jugar</span>
+    </button>
+    <button class="winbtn" id="btnSys" title="Resumen del sistema: física, colisiones, llamaradas y nombres">
+      <span class="emoji">🌌</span><span class="lbl">Sistema</span>
+    </button>
+    <button class="winbtn" id="btnList" title="Cuerpos: planetas y lunas, con miniaturas y estadísticas">
+      <span class="emoji">🪐</span><span class="lbl">Planetas</span>
+    </button>
+    <button class="winbtn" id="btnLog" title="Registro histórico del sistema, descargable">
+      <span class="emoji">📜</span><span class="lbl">Registro</span>
+    </button>
+  </div>
+</div>
+
+<!-- ===== Ventana modal central (Jugar / Sistema / Planetas / Registro) ===== -->
+<div id="modalBackdrop" class="modal-backdrop"></div>
+<div id="modal" class="modal">
+  <header>
+    <h3 id="modalTitle">—</h3>
+    <button id="modalClose" class="modal-x" title="Cerrar">✕</button>
+  </header>
+  <div class="modal-body" id="modalBody"></div>
+</div>
+
+<!-- ===== Ventana flotante de datos del cuerpo seleccionado ===== -->
+<div id="dataWindow" class="window data-window">
+  <header>
+    <h3 id="dwName">—</h3>
+    <button id="dwClose" class="modal-x" title="Cerrar">✕</button>
+  </header>
+  <div class="dw-body">
     <div class="field"><span>Masa</span><b id="selMass">—</b></div>
     <div class="field"><span>Radio</span><b id="selRadius">—</b></div>
-    <div class="field"><span>Posición actual (x, y)</span><b id="selPos">—</b></div>
-    <div class="field"><span>Velocidad actual (vx, vy)</span><b id="selVel">—</b></div>
-    <div class="field"><span>Velocidad — actual</span><b id="selSpeed">—</b></div>
-    <div class="field"><span>Velocidad — media</span><b id="selSpAvg">—</b></div>
-    <div class="field"><span>Velocidad — máxima</span><b id="selSpMax">—</b></div>
-    <div class="field"><span>Velocidad — mínima</span><b id="selSpMin">—</b></div>
-    <div class="field"><span>Distancia a la estrella — actual</span><b id="selDist">—</b></div>
-    <div class="field"><span>Distancia — media</span><b id="selDAvg">—</b></div>
-    <div class="field"><span>Distancia — máxima</span><b id="selDMax">—</b></div>
-    <div class="field"><span>Distancia — mínima</span><b id="selDMin">—</b></div>
-    <div class="field"><span>Excentricidad actual</span><b id="selEcc">—</b></div>
+    <div class="field"><span>Posición (x, y)</span><b id="selPos">—</b></div>
+    <div class="field"><span>Velocidad (vx, vy)</span><b id="selVel">—</b></div>
+    <div class="field"><span>Velocidad actual</span><b id="selSpeed">—</b></div>
+    <div class="field"><span>Velocidad media</span><b id="selSpAvg">—</b></div>
+    <div class="field"><span>Velocidad máxima</span><b id="selSpMax">—</b></div>
+    <div class="field"><span>Velocidad mínima</span><b id="selSpMin">—</b></div>
+    <div class="field"><span>Distancia actual</span><b id="selDist">—</b></div>
+    <div class="field"><span>Distancia media</span><b id="selDAvg">—</b></div>
+    <div class="field"><span>Distancia máxima</span><b id="selDMax">—</b></div>
+    <div class="field"><span>Distancia mínima</span><b id="selDMin">—</b></div>
+    <div class="field"><span>Excentricidad</span><b id="selEcc">—</b></div>
     <div class="field"><span>Vueltas a la estrella</span><b id="selRevStar">—</b></div>
-    <div class="field"><span>Vueltas a su planeta</span><b id="selRevParent">—</b></div>
+    <div class="field"><span>Vueltas al planeta</span><b id="selRevParent">—</b></div>
     <div class="state" id="selState">—</div>
   </div>
 </div>
 
 <div id="toastWrap"></div>
 
+<!-- ===== Barra inferior: simulación ===== -->
 <div class="speedbar">
-  <button id="btnPlayPause">Pausa</button>
-  <span class="speedlabel">Velocidad de simulación</span>
+  <button id="btnPause">⏸ Pausa</button>
+  <span class="speedlabel">Velocidad</span>
   <button id="btnSpeed1">1×</button>
   <button id="btnSpeed2" class="active">2×</button>
   <button id="btnSpeed4">4×</button>
+  <button id="btnReset" class="ghost" title="Reiniciar simulación">↺ Reiniciar</button>
+  <button id="btnClear" class="ghost" title="Borrar todos los cuerpos">🗑 Borrar</button>
 </div>
 
 <canvas id="c"></canvas>
