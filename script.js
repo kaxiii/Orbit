@@ -1,175 +1,3 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Simulador de Órbitas Gravitatorias</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='6' fill='%23ffd76a'/></svg>">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #05060f; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  canvas { display: block; }
-  .panel {
-    position: absolute; top: 12px; left: 12px; z-index: 10;
-    width: 228px; color: #dfe6f5;
-    background: rgba(8, 11, 24, 0.84);
-    border: 1px solid #2a3550; border-radius: 10px;
-    padding: 13px 14px; backdrop-filter: blur(4px);
-  }
-  .panel h1 { font-size: 15px; color: #ffd76a; margin-bottom: 9px; letter-spacing: .3px; }
-  .panel.right { left: auto; right: 12px; width: 232px; }
-  .panel.right h2 { font-size: 13px; color: #9fd8ff; margin-bottom: 8px; letter-spacing: .3px; }
-  .panel .row { font-size: 12px; line-height: 1.6; color: #b9c4dd; }
-  .panel .row b { color: #e8eeff; }
-  .readout {
-    margin: 8px 0; padding: 7px 10px; border-radius: 6px;
-    background: #121a33; font-size: 12px; color: #9fd8ff;
-    display: flex; justify-content: space-between; gap: 8px;
-  }
-  .label { font-size: 11px; color: #8fa0c4; margin: 9px 0 4px; letter-spacing: .2px; }
-  .btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  button {
-    background: #2a4f8f; color: #fff; border: 1px solid #3a66ad;
-    padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
-  }
-  button:hover { background: #3866ad; }
-  button.ghost { background: #1a2440; border-color: #2a3550; }
-  button.ghost:hover { background: #243157; }
-  button.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
-  /* Botones cuadrados de herramientas y capas */
-  .icongrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
-  button.sq {
-    width: 100%; height: 54px; border-radius: 10px; font-size: 11px; line-height: 1.25;
-    padding: 5px 4px; text-align: center; color: #dfe6f5;
-  }
-  button.sq.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
-  /* Tarjetas de información bajo los botones */
-  .infocard {
-    margin-top: 8px; padding: 9px 11px; border-radius: 8px; background: #10182f;
-    border: 1px solid #2c3d66; font-size: 11px; color: #b9c4dd; line-height: 1.6;
-    max-height: 250px; overflow-y: auto;
-  }
-  .infocard h3 { font-size: 12px; color: #9fd8ff; margin-bottom: 5px; }
-  .infocard .brow { padding: 5px 6px; border-radius: 6px; cursor: pointer; margin-bottom: 3px; }
-  .infocard .brow:hover { background: #1a2a4a; }
-  .infocard .brow.sel { background: #2a3560; outline: 1px solid #c99a3a; }
-  .infocard .brow b { color: #ffd76a; display: block; font-size: 11.5px; font-weight: 600; }
-  .infocard .brow span { display: block; color: #8fa0c4; font-size: 10.5px; line-height: 1.5; }
-  /* Avisos emergentes centrados */
-  #toastWrap { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; gap: 8px; align-items: center; }
-  .toast { position: relative; min-width: 270px; max-width: 360px; background: rgba(14,20,40,0.96); border: 1px solid #c99a3a; border-radius: 10px; padding: 12px 34px 12px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55); animation: toastIn .25s ease; }
-  .toast h4 { color: #ffd76a; font-size: 13px; margin-bottom: 3px; }
-  .toast p { font-size: 11px; color: #b9c4dd; }
-  .toast .x { position: absolute; top: 5px; right: 7px; background: none; border: none; color: #9aa7c8; font-size: 15px; padding: 2px 7px; border-radius: 6px; }
-  .toast .x:hover { color: #fff; background: #243157; }
-  @keyframes toastIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
-  /* Barra inferior de velocidad de simulación */
-  .speedbar {
-    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 12;
-    display: flex; align-items: center; gap: 8px;
-    background: rgba(8, 11, 24, 0.88); border: 1px solid #2a3550; border-radius: 10px; padding: 8px 12px;
-  }
-  .speedbar .speedlabel { font-size: 11px; color: #8fa0c4; }
-  .speedbar button { padding: 5px 11px; font-size: 12px; }
-  .speedbar button.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
-  #infoPanel {
-    margin-top: 10px; padding: 9px 11px; border-radius: 7px;
-    background: #10182f; border: 1px solid #2c3d66; font-size: 11.5px; line-height: 1.7;
-  }
-  #infoPanel h2 { font-size: 12.5px; color: #9fd8ff; margin-bottom: 5px; }
-  #infoPanel .field { display: flex; justify-content: space-between; gap: 10px; color: #b9c4dd; }
-  #infoPanel .field b { color: #e8eeff; font-weight: 600; text-align: right; }
-  #infoPanel .state { margin-top: 5px; padding: 4px 7px; border-radius: 5px; background: #1a2a4a; color: #ffd76a; }
-  .hint {
-    position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
-    z-index: 10; color: #9aa7c8; font-size: 12px; text-align: center;
-    background: rgba(8, 11, 24, 0.7); padding: 7px 14px; border-radius: 8px;
-    border: 1px solid #222c48; white-space: nowrap;
-  }
-</style>
-</head>
-<body>
-
-<div class="panel">
-  <h1>Simulador de Órbitas</h1>
-  <div class="icongrid">
-    <button class="sq" id="btnHelp" title="Cómo jugar: controles y gestos básicos">Jugar</button>
-    <button class="sq" id="btnSys" title="Resumen del sistema: física, colisiones, llamaradas y nombres">Sistema</button>
-    <button class="sq active" id="lyTrails" title="Líneas de órbita: elipse completa de cada cuerpo alrededor de su atraedor">Órbitas</button>
-    <button class="sq active" id="lyArrows" title="Vectores de velocidad: flecha que indica la velocidad actual de cada cuerpo">Vectores</button>
-    <button class="sq active" id="lyPredict" title="Órbita prevista: trazo discontinuo que se dibuja mientras arrastras">Predicción</button>
-    <button class="sq active" id="lyFlare" title="Llamaradas solares: pulsos aleatorios y destellos al absorber cuerpos">Llamaradas</button>
-  </div>
-  <div id="leftInfo" class="infocard"></div>
-  <div class="readout">
-    <span>Tamaño: <b id="sizeVal">6</b> px</span>
-    <span>Masa: <b id="massVal">1.0</b></span>
-  </div>
-  <div class="readout">
-    <span>Zoom: <b id="zoomVal">0.22</b>x</span>
-    <span>Cuerpos: <b id="bodyVal">0</b></span>
-  </div>
-  <div class="btnrow">
-    <button id="btnPause" class="ghost">Pausa</button>
-    <button id="btnReset" class="ghost">Reiniciar</button>
-    <button id="btnClear" class="ghost">Borrar</button>
-  </div>
-</div>
-
-<div class="panel right">
-  <h2>Herramientas</h2>
-  <div class="icongrid">
-    <button class="sq active" id="btnCreate" title="Dibujar cuerpos: mantén el clic izquierdo y arrastra para fijar posición y velocidad">Dibujar</button>
-    <button class="sq" id="btnSelect" title="Seleccionar: clic sobre un cuerpo para abrir sus datos orbitales (actual, media, máximo, mínimo)">Seleccionar</button>
-    <button class="sq" id="btnList" title="Lista de cuerpos: planetas y lunas ordenados de mayor a menor tamaño, con estadísticas y vueltas">Cuerpos</button>
-    <button class="sq" id="btnLog" title="Registro histórico del sistema: eventos de creación, fusiones, lunas, impactos y escapes; se puede descargar">Registro</button>
-  </div>
-  <div id="bodyList" class="infocard" style="display:none"></div>
-  <div id="logPanel" class="infocard" style="display:none">
-    <div class="btnrow"><button id="btnLogDownload" class="ghost">Descargar registro (.txt)</button></div>
-    <div id="logEntries"></div>
-  </div>
-  <div class="btnrow">
-    <button id="btnZoomIn">+ Zoom</button>
-    <button id="btnZoomOut">− Zoom</button>
-    <button id="btnCenter" class="ghost">Centrar</button>
-  </div>
-
-  <div id="infoPanel" style="display:none">
-    <h2>Datos del cuerpo seleccionado</h2>
-    <div class="field"><span>Nombre</span><b id="selName">—</b></div>
-    <div class="field"><span>Masa</span><b id="selMass">—</b></div>
-    <div class="field"><span>Radio</span><b id="selRadius">—</b></div>
-    <div class="field"><span>Posición actual (x, y)</span><b id="selPos">—</b></div>
-    <div class="field"><span>Velocidad actual (vx, vy)</span><b id="selVel">—</b></div>
-    <div class="field"><span>Velocidad — actual</span><b id="selSpeed">—</b></div>
-    <div class="field"><span>Velocidad — media</span><b id="selSpAvg">—</b></div>
-    <div class="field"><span>Velocidad — máxima</span><b id="selSpMax">—</b></div>
-    <div class="field"><span>Velocidad — mínima</span><b id="selSpMin">—</b></div>
-    <div class="field"><span>Distancia a la estrella — actual</span><b id="selDist">—</b></div>
-    <div class="field"><span>Distancia — media</span><b id="selDAvg">—</b></div>
-    <div class="field"><span>Distancia — máxima</span><b id="selDMax">—</b></div>
-    <div class="field"><span>Distancia — mínima</span><b id="selDMin">—</b></div>
-    <div class="field"><span>Excentricidad actual</span><b id="selEcc">—</b></div>
-    <div class="field"><span>Vueltas a la estrella</span><b id="selRevStar">—</b></div>
-    <div class="field"><span>Vueltas a su planeta</span><b id="selRevParent">—</b></div>
-    <div class="state" id="selState">—</div>
-  </div>
-</div>
-
-<div id="toastWrap"></div>
-
-<div class="speedbar">
-  <button id="btnPlayPause">Pausa</button>
-  <span class="speedlabel">Velocidad de simulación</span>
-  <button id="btnSpeed1">1×</button>
-  <button id="btnSpeed2" class="active">2×</button>
-  <button id="btnSpeed4">4×</button>
-</div>
-
-<canvas id="c"></canvas>
-
-<script>
 'use strict';
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -259,7 +87,6 @@ function massOf(r) { return (r / 6) * (r / 6); }
 function radiusOf(m) { return 6 * Math.sqrt(Math.max(m, 0.04)); }
 
 /* Nombres: asteroides numerados por tamaño pequeño; nombres de planeta para los grandes */
-const PLANET_NAMES = ['Terra', 'Kaelis', 'Vondar', 'Nymphea', 'Ostara', 'Cindral', 'Thalos', 'Mirwen', 'Drakon', 'Vesper', 'Aurel', 'Nyxar', 'Zephyra', 'Boreas', 'Calyx', 'Drusil', 'Emberis', 'Frosth', 'Solara', 'Umbriel'];
 let asteroidSeq = 0;
 const usedNames = new Set();
 function assignName(mass, radius) {
@@ -272,7 +99,6 @@ function assignName(mass, radius) {
   return name;
 }
 /* Nombres propios para lunas (no se concatenan "Luna de Luna de...") */
-const MOON_NAMES = ['Ío', 'Europa', 'Titán', 'Ganimedes', 'Calisto', 'Rea', 'Dione', 'Tetis', 'Mimas', 'Encélado', 'Fobos', 'Deimos', 'Tritón', 'Nereida', 'Miranda', 'Ariel', 'Umbriel', 'Ofelia', 'Puck', 'Caribe'];
 const usedMoon = new Set();
 function moonName() {
   let name, guard = 0;
@@ -1205,8 +1031,11 @@ function refreshBodyList() {
     row.append(m3);
 
     const m5 = document.createElement('span');
-    m5.textContent = 'vueltas a la estrella: ' + (b.revStar || 0) +
-      (b.moonOf ? ' · a ' + b.moonOf.name + ': ' + (b.revParent || 0) : '');
+    let revText = 'vueltas a la estrella: ' + (b.revStar || 0);
+    if (b.moonOf) {
+      revText += ' · a ' + b.moonOf.name + ': ' + (b.revParent || 0);
+    }
+    m5.textContent = revText;
     row.append(m5);
 
     const moons = bodies.filter(o => o.moonOf === b);
@@ -1323,6 +1152,3 @@ refreshZoom();
 showLeftInfo('help');
 seedDemo();
 requestAnimationFrame(loop);
-</script>
-</body>
-</html>

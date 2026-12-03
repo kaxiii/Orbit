@@ -1,0 +1,80 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #05060f; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+canvas { display: block; }
+.panel {
+  position: absolute; top: 12px; left: 12px; z-index: 10;
+  width: 228px; color: #dfe6f5;
+  background: rgba(8, 11, 24, 0.84);
+  border: 1px solid #2a3550; border-radius: 10px;
+  padding: 13px 14px; backdrop-filter: blur(4px);
+}
+.panel h1 { font-size: 15px; color: #ffd76a; margin-bottom: 9px; letter-spacing: .3px; }
+.panel.right { left: auto; right: 12px; width: 232px; }
+.panel.right h2 { font-size: 13px; color: #9fd8ff; margin-bottom: 8px; letter-spacing: .3px; }
+.panel .row { font-size: 12px; line-height: 1.6; color: #b9c4dd; }
+.panel .row b { color: #e8eeff; }
+.readout {
+  margin: 8px 0; padding: 7px 10px; border-radius: 6px;
+  background: #121a33; font-size: 12px; color: #9fd8ff;
+  display: flex; justify-content: space-between; gap: 8px;
+}
+.label { font-size: 11px; color: #8fa0c4; margin: 9px 0 4px; letter-spacing: .2px; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+button {
+  background: #2a4f8f; color: #fff; border: 1px solid #3a66ad;
+  padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+}
+button:hover { background: #3866ad; }
+button.ghost { background: #1a2440; border-color: #2a3550; }
+button.ghost:hover { background: #243157; }
+button.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
+/* Botones cuadrados de herramientas y capas */
+.icongrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+button.sq {
+  width: 100%; height: 54px; border-radius: 10px; font-size: 11px; line-height: 1.25;
+  padding: 5px 4px; text-align: center; color: #dfe6f5;
+}
+button.sq.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
+/* Tarjetas de información bajo los botones */
+.infocard {
+  margin-top: 8px; padding: 9px 11px; border-radius: 8px; background: #10182f;
+  border: 1px solid #2c3d66; font-size: 11px; color: #b9c4dd; line-height: 1.6;
+  max-height: 250px; overflow-y: auto;
+}
+.infocard h3 { font-size: 12px; color: #9fd8ff; margin-bottom: 5px; }
+.infocard .brow { padding: 5px 6px; border-radius: 6px; cursor: pointer; margin-bottom: 3px; }
+.infocard .brow:hover { background: #1a2a4a; }
+.infocard .brow.sel { background: #2a3560; outline: 1px solid #c99a3a; }
+.infocard .brow b { color: #ffd76a; display: block; font-size: 11.5px; font-weight: 600; }
+.infocard .brow span { display: block; color: #8fa0c4; font-size: 10.5px; line-height: 1.5; }
+/* Avisos emergentes centrados */
+#toastWrap { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.toast { position: relative; min-width: 270px; max-width: 360px; background: rgba(14,20,40,0.96); border: 1px solid #c99a3a; border-radius: 10px; padding: 12px 34px 12px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55); animation: toastIn .25s ease; }
+.toast h4 { color: #ffd76a; font-size: 13px; margin-bottom: 3px; }
+.toast p { font-size: 11px; color: #b9c4dd; }
+.toast .x { position: absolute; top: 5px; right: 7px; background: none; border: none; color: #9aa7c8; font-size: 15px; padding: 2px 7px; border-radius: 6px; }
+.toast .x:hover { color: #fff; background: #243157; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+/* Barra inferior de velocidad de simulación */
+.speedbar {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 12;
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(8, 11, 24, 0.88); border: 1px solid #2a3550; border-radius: 10px; padding: 8px 12px;
+}
+.speedbar .speedlabel { font-size: 11px; color: #8fa0c4; }
+.speedbar button { padding: 5px 11px; font-size: 12px; }
+.speedbar button.active { background: #8f6a1e; border-color: #c99a3a; color: #fff3d0; }
+#infoPanel {
+  margin-top: 10px; padding: 9px 11px; border-radius: 7px;
+  background: #10182f; border: 1px solid #2c3d66; font-size: 11.5px; line-height: 1.7;
+}
+#infoPanel h2 { font-size: 12.5px; color: #9fd8ff; margin-bottom: 5px; }
+#infoPanel .field { display: flex; justify-content: space-between; gap: 10px; color: #b9c4dd; }
+#infoPanel .field b { color: #e8eeff; font-weight: 600; text-align: right; }
+#infoPanel .state { margin-top: 5px; padding: 4px 7px; border-radius: 5px; background: #1a2a4a; color: #ffd76a; }
+.hint {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 10; color: #9aa7c8; font-size: 12px; text-align: center;
+  background: rgba(8, 11, 24, 0.7); padding: 7px 14px; border-radius: 8px;
+  border: 1px solid #222c48; white-space: nowrap;
+}
