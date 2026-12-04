@@ -35,6 +35,9 @@ const CFG_DEFAULTS = {
   captureRadius: 0.75,      // fracción de la esfera de Hill
   captureSpeed: 1.05,       // factor de recorte de velocidad en captura
   captureTicks: 25,         // ticks consecutivos para capturar
+  // Clasificación de cuerpos (umbrales de radio visual en px)
+  dwarfMin: 6,               // radio mín. para planeta enano
+  planetMin: 11,             // radio mín. para planeta
   // Estabilidad orbital (Parte 1)
   integrator: 'verlet',      // 'verlet' conserva energía; 'euler' clásico
   adaptiveSteps: true,
@@ -73,7 +76,7 @@ function recomputeDerived() {
 recomputeDerived();
 
 /* ---------------- Capas ---------------- */
-const layers = { trails: true, arrows: true, predict: true, flare: true };
+const layers = { trails: true, arrows: true, predict: true, flare: true, boundary: true };
 
 /* ---------------- Cámara ---------------- */
 const cam = { x: 0, y: 0, zoom: 0.095 };
@@ -150,11 +153,25 @@ const PALETTES = [
 function massOf(r) { return (r / 6) * (r / 6); }
 function radiusOf(m) { return 6 * Math.sqrt(Math.max(m, 0.04)); }
 
+/* ---------------- Clasificación de cuerpos ---------------- */
+function bodyTier(b) {
+  if (b.moonOf) return 'moon';
+  if (b.radius >= CFG.planetMin) return 'planet';
+  if (b.radius >= CFG.dwarfMin) return 'dwarf';
+  return 'asteroid';
+}
+const TIER = {
+  asteroid: { label: 'Asteroide',      icon: '☄️', width: 0.7 },
+  dwarf:    { label: 'Planeta enano', icon: '🌑', width: 1.15 },
+  planet:   { label: 'Planeta',       icon: '🪐', width: 1.9 },
+  moon:     { label: 'Luna',           icon: '🌙', width: 0.9 }
+};
+
 /* ---------------- Nombres ---------------- */
 let asteroidSeq = 0;
 const usedNames = new Set();
 function assignName(mass, radius) {
-  if (radius < 8) { asteroidSeq++; return 'Asteroide ' + asteroidSeq; }
+  if (radius < CFG.dwarfMin) { asteroidSeq++; return 'Asteroide ' + asteroidSeq; }
   let name, guard = 0;
   do { name = PLANET_NAMES[(Math.random() * PLANET_NAMES.length) | 0]; guard++; }
   while (usedNames.has(name) && guard < 40);
@@ -289,11 +306,11 @@ function createPlanet() {
   const s = s2w(ds.x, ds.y), e = s2w(de.x, de.y);
   const p = makePlanet(s.x, s.y, (e.x - s.x) * SPEED_SCALE, (e.y - s.y) * SPEED_SCALE, massOf(newRadius));
   bodies.push(p);
-  const kind = p.radius >= 8 ? 'Planeta' : 'Asteroide';
+  const tier = TIER[bodyTier(p)];
   logEvent('creación', p.name + ' creado por el usuario',
-    kind + ' · masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px');
-  notify(p.name, kind + ' · masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px',
-    p.radius >= 8 ? '🪐' : '☄️');
+    tier.label + ' · masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px');
+  notify(p.name, tier.label + ' · masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px',
+    tier.icon);
 }
 
 /* ---------------- Colisiones ---------------- */
@@ -807,6 +824,8 @@ function drawOrbitEllipse(p) {
   const a = -mu / (2 * eps);
   const omega = Math.atan2(ey, ex);
   const ell = a * (1 - e * e);
+  const apo = a * (1 + e);
+  const escapes = apo > KILL_DIST;
   ctx.beginPath();
   const N = 140;
   for (let k = 0; k <= N; k++) {
@@ -817,9 +836,10 @@ function drawOrbitEllipse(p) {
     const y = o.y + Math.sin(ang) * rr;
     if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = 'rgba(150,170,210,0.22)';
-  ctx.lineWidth = 1 / cam.zoom;
-  ctx.setLineDash([4 / cam.zoom, 4 / cam.zoom]);
+  const tier = TIER[bodyTier(p)];
+  ctx.strokeStyle = escapes ? 'rgba(255,105,105,0.5)' : 'rgba(150,170,210,0.22)';
+  ctx.lineWidth = tier.width / cam.zoom;
+  ctx.setLineDash(escapes ? [7 / cam.zoom, 5 / cam.zoom] : [4 / cam.zoom, 4 / cam.zoom]);
   ctx.stroke();
   ctx.setLineDash([]);
 }
@@ -993,6 +1013,15 @@ function draw(t) {
   drawStarfield(t || 0);
   ctx.setTransform(cam.zoom, 0, 0, cam.zoom, W / 2 - cam.x * cam.zoom, H / 2 - cam.y * cam.zoom);
   drawStar();
+  if (layers.boundary) {
+    ctx.beginPath();
+    ctx.arc(star.x, star.y, KILL_DIST, 0, TAU);
+    ctx.setLineDash([12 / cam.zoom, 9 / cam.zoom]);
+    ctx.strokeStyle = 'rgba(255,95,95,0.34)';
+    ctx.lineWidth = 1.5 / cam.zoom;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   if (layers.flare) for (const f of flares) drawFlare(f);
   for (const b of bodies) drawOrbitEllipse(b);
   for (const b of bodies) drawPlanet(b);
@@ -1034,6 +1063,9 @@ function renderWindow() {
   if (key === 'info') {
     modalTitle.textContent = WINDOW_CONTENT.info.title;
     modalBody.innerHTML = WINDOW_CONTENT.info.body;
+  } else if (key === 'system') {
+    modalTitle.textContent = '🌌 Esquema del sistema';
+    buildSchematic(modalBody);
   } else if (key === 'planets') {
     modalTitle.textContent = '🪐 Cuerpos del sistema';
     buildPlanetList(modalBody);
@@ -1050,6 +1082,7 @@ function openWindow(key) {
   if (currentWindowKey === key) { closeWindow(); return; }
   currentWindowKey = key;
   modal.classList.add('open');
+  modal.classList.toggle('wide', key === 'system');
   modalBackdrop.classList.add('open');
   updateWindowButtons();
   renderWindow();
@@ -1057,13 +1090,14 @@ function openWindow(key) {
 
 function closeWindow() {
   currentWindowKey = null;
-  modal.classList.remove('open');
+  modal.classList.remove('open', 'wide');
   modalBackdrop.classList.remove('open');
   updateWindowButtons();
 }
 
 function updateWindowButtons() {
   document.getElementById('btnHelp').classList.toggle('active', currentWindowKey === 'info');
+  document.getElementById('btnSys').classList.toggle('active', currentWindowKey === 'system');
   document.getElementById('btnList').classList.toggle('active', currentWindowKey === 'planets');
   document.getElementById('btnLog').classList.toggle('active', currentWindowKey === 'log');
   document.getElementById('btnSettings').classList.toggle('active', currentWindowKey === 'settings');
@@ -1162,6 +1196,18 @@ function buildSettings(container) {
   n0.textContent = 'Verlet reduce la deriva de energía; la zona interior evita caídas al núcleo; fuera del límite exterior la luna se libera a órbita solar; la fricción densa frena suavemente solo a cuerpos con vecinos; los niveles altos de jerarquía se desprenden si su órbita es muy excéntrica.';
   s0.append(n0);
   container.append(s0);
+
+  // ---------- Clasificación de cuerpos ----------
+  const sT = document.createElement('div');
+  sT.className = 'sect';
+  sT.innerHTML = '<h4>🪨 Tipos de cuerpo y grosor de órbita</h4>';
+  makeSlider(sT, { label: 'Radio mín. planeta enano (px)', key: 'dwarfMin', min: 3, max: 12, step: 0.5, format: v => (+v).toFixed(1) + ' px' });
+  makeSlider(sT, { label: 'Radio mín. planeta (px)', key: 'planetMin', min: 6, max: 24, step: 0.5, format: v => (+v).toFixed(1) + ' px' });
+  const nT = document.createElement('div');
+  nT.className = 'note';
+  nT.textContent = 'Asteroide por debajo del umbral de enano; planeta enano entre ambos valores; planeta por encima del mayor. La línea de órbita es más fina en asteroides, media en enanos y más gruesa en planetas.';
+  sT.append(nT);
+  container.append(sT);
 
   // ---------- Llamaradas solares ----------
   const s1 = document.createElement('div');
@@ -1289,13 +1335,13 @@ function makeBodyRow(b, depth) {
 
   const title = document.createElement('div');
   title.className = 'brow-title';
-  const icon = b.moonOf ? '🌙' : (b.radius >= 8 ? '🪐' : '☄️');
-  title.append(icon + ' ');
+  const tier = TIER[bodyTier(b)];
+  title.append(tier.icon + ' ');
   const nm = document.createElement('b'); nm.textContent = b.name;
   title.append(nm);
   const kind = document.createElement('span');
   kind.className = 'kind';
-  kind.textContent = b.moonOf ? 'Luna' : (b.radius >= 8 ? 'Planeta' : 'Asteroide');
+  kind.textContent = tier.label;
   title.append(kind);
   info.append(title);
 
@@ -1373,11 +1419,11 @@ function buildSchematic(container) {
     return;
   }
 
-  const svg = svgEl('svg', { viewBox: '0 0 580 282', class: 'sch-svg' });
+  const svg = svgEl('svg', { viewBox: '0 0 1000 300', class: 'sch-svg' });
   const maxR = Math.max(star.radius, ...top.map(b => b.radius));
-  const k = 22 / maxR;
-  const baseY = 218;
-  const starX = 46;
+  const k = 24 / maxR;
+  const baseY = 238;
+  const starX = 66;
 
   function node(x, y, r, b, label, opts = {}) {
     const g = svgEl('g', { class: 'node' + (b === selected ? ' sel' : '') });
@@ -1392,11 +1438,20 @@ function buildSchematic(container) {
       c.setAttribute('stroke-width', '1');
     }
     g.append(c);
-    const t = svgEl('text', opts.moon
-      ? { x: x + r + 4, y: y + 3, class: 'lbl moon', 'text-anchor': 'start' }
-      : { x: x, y: y + r + 11, class: opts.star ? 'lbl star' : 'lbl', 'text-anchor': 'middle' });
-    t.textContent = label;
-    g.append(t);
+    if (opts.moon) {
+      const t = svgEl('text', { x: x + r + 4, y: y + 3, class: 'lbl moon', 'text-anchor': 'start' });
+      t.textContent = label;
+      g.append(t);
+    } else {
+      const t = svgEl('text', { x: x, y: y + r + 13, class: opts.star ? 'lbl star' : 'lbl name', 'text-anchor': 'middle' });
+      t.textContent = label;
+      g.append(t);
+      if (opts.sub) {
+        const s = svgEl('text', { x: x, y: y + r + 24, class: 'lbl sub', 'text-anchor': 'middle' });
+        s.textContent = opts.sub;
+        g.append(s);
+      }
+    }
     if (b) g.addEventListener('click', () => focusBody(b));
     svg.append(g);
   }
@@ -1404,31 +1459,32 @@ function buildSchematic(container) {
     svg.append(svgEl('line', { x1: x1, y1: y1, x2: x2, y2: y2, class: 'conn' }));
   }
 
-  node(starX, baseY, Math.max(6, star.radius * k), null, 'Estrella', { star: true });
+  node(starX, baseY, Math.max(7, star.radius * k), null, 'Estrella', { star: true, sub: 'Masa ' + star.mass.toFixed(0) + ' u' });
 
   const n = top.length;
-  const firstX = 132, lastX = 552;
+  const firstX = 160, lastX = 940;
   top.forEach((b, i) => {
-    const x = n === 1 ? 330 : firstX + (lastX - firstX) * i / (n - 1);
+    const x = n === 1 ? 560 : firstX + (lastX - firstX) * i / (n - 1);
     const r = Math.max(3, b.radius * k);
-    node(x, baseY, r, b, b.name);
+    const sub = 'Masa ' + b.mass.toFixed(1) + ' u · Radio ' + b.radius.toFixed(1) + ' px';
+    node(x, baseY, r, b, b.name, { sub: sub });
     const children = bodies.filter(o => o.moonOf === b).sort((a, b2) => b2.mass - a.mass);
     let parentTop = baseY - r;
-    let cy = parentTop - 16;
+    let cy = parentTop - 18;
     for (const c of children) {
       const cr = Math.max(2.5, c.radius * k);
       connector(x, parentTop, x, cy + cr);
       node(x, cy, cr, c, c.name, { moon: true });
       let childTop = cy - cr;
-      let gy = childTop - 13;
+      let gy = childTop - 14;
       const gchildren = bodies.filter(o => o.moonOf === c).sort((a, b2) => b2.mass - a.mass);
       for (const gc of gchildren) {
         const gr = Math.max(2, gc.radius * k * 0.9);
         connector(x, childTop, x, gy + gr);
         node(x, gy, gr, gc, gc.name, { moon: true });
-        gy -= gr * 2 + 10;
+        gy -= gr * 2 + 11;
       }
-      cy -= cr * 2 + 15;
+      cy -= cr * 2 + 16;
       parentTop = cy + cr;
     }
   });
@@ -1444,7 +1500,6 @@ function buildSchematic(container) {
 function buildPlanetList(container) {
   const sc = container.scrollTop;
   container.innerHTML = '';
-  buildSchematic(container);
   const head = document.createElement('div');
   head.className = 'list-head';
   head.textContent = 'Cuerpos (' + bodies.length + ') · ordenados por masa · pulsa para seguir en el mapa';
@@ -1537,7 +1592,7 @@ function updateInfo() {
   dataWindow.classList.add('open');
   const p = selected;
   document.getElementById('dwName').textContent =
-    (p.moonOf ? '🌙 ' : (p.radius >= 8 ? '🪐 ' : '☄️ ')) + p.name;
+    TIER[bodyTier(p)].icon + ' ' + p.name;
   const mu = G * star.mass;
   const r = Math.hypot(p.x, p.y);
   const v2 = p.vx * p.vx + p.vy * p.vy;
@@ -1614,6 +1669,7 @@ bindLayer('lyTrails', 'trails');
 bindLayer('lyArrows', 'arrows');
 bindLayer('lyPredict', 'predict');
 bindLayer('lyFlare', 'flare');
+bindLayer('lyBoundary', 'boundary');
 
 /* ---------------- Herramientas ---------------- */
 function setMode(m) {
@@ -1628,6 +1684,7 @@ document.getElementById('btnSelect').addEventListener('click', () => setMode(mod
 
 /* ---------------- Botones de ventanas ---------------- */
 document.getElementById('btnHelp').addEventListener('click', () => openWindow('info'));
+document.getElementById('btnSys').addEventListener('click', () => openWindow('system'));
 document.getElementById('btnList').addEventListener('click', () => openWindow('planets'));
 document.getElementById('btnLog').addEventListener('click', () => openWindow('log'));
 document.getElementById('btnSettings').addEventListener('click', () => openWindow('settings'));

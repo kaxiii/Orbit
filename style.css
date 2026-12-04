@@ -83,6 +83,7 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
   display: none; flex-direction: column; z-index: 50;
 }
 .modal.open { display: flex; animation: modalIn .2s cubic-bezier(.2,.8,.3,1); }
+.modal.wide { width: min(1060px, 96vw); }
 @keyframes modalIn {
   from { opacity: 0; transform: translate(-50%, -50%) scale(0.95); }
   to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -189,6 +190,8 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
 .sch-svg .conn { stroke: #4a5f96; stroke-width: 1; stroke-dasharray: 3 3; }
 .sch-svg .lbl { font-size: 9px; fill: #b9c4dd; }
 .sch-svg .lbl.star { fill: #ffd76a; font-weight: 700; font-size: 10px; }
+.sch-svg .lbl.name { font-size: 10px; fill: #e8eeff; font-weight: 600; }
+.sch-svg .lbl.sub { font-size: 8.5px; fill: #8fa0c4; }
 .sch-svg .lbl.moon { font-size: 8.5px; fill: #a9b8dd; }
 .sch-cap { font-size: 10.5px; color: #7d8db3; line-height: 1.55; margin-top: 4px; }
 
