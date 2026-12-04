@@ -8,24 +8,78 @@ resize();
 
 const TAU = Math.PI * 2;
 
-// Física. Las distancias espaciales están ×30; los radios de los planetas son
-// visuales (no a escala con su masa). G se ajusta para conservar las órbitas.
-const DIST_SCALE = 30;
-const G = 500 * DIST_SCALE * DIST_SCALE;
-const SOFT = 20;
-const MAX_BODIES = 240;
-const SPEED_SCALE = 0.25 * Math.sqrt(DIST_SCALE);
-const KILL_DIST = 2200 * DIST_SCALE;
+/* =========================================================
+   CONFIGURACIÓN AJUSTABLE
+   ========================================================= */
+const CFG_DEFAULTS = {
+  // Llamaradas solares
+  flareStrength: 1.0,       // multiplicador global de la llamarada
+  flareNear: 1200,          // u × DIST_SCALE, alcance "cercano"
+  flareFar: 3500,           // u × DIST_SCALE, alcance "lejano"
+  flareDampNear: 0.55,      // amortiguación radial cercana (0-1)
+  flareDampFar: 0.12,       // amortiguación radial lejana (0-1)
+  flarePushR: 500,          // u × DIST_SCALE, radio del empuje extra
+  flarePush: 4,             // magnitud del empuje extra
+  flareImpact: 1.4,         // multiplicador extra al absorber un cuerpo
+  flareInterval: 6.25,      // segundos entre pulsos aleatorios (media)
+  // Pulsos planetarios (al absorber masa)
+  moonDamp: 0.35,           // amortiguación de la órbita de las lunas (0-1)
+  moonDampMass: 6,          // divisor de masa en el amortiguado
+  moonFusion: 0.5,          // fracción del radio del padre para fusionarse
+  // Física del espacio
+  soft: 20,                 // suavizado de la singularidad gravitatoria
+  maxBodies: 240,           // máximo de cuerpos simultáneos
+  killDist: 2200,           // u × DIST_SCALE, distancia de borrado
+  hillFactor: 3,            // divisor en la esfera de Hill
+  // Captura de lunas
+  captureRadius: 0.75,      // fracción de la esfera de Hill
+  captureSpeed: 1.05,       // factor de recorte de velocidad en captura
+  captureTicks: 25,         // ticks consecutivos para capturar
+  // Estabilidad orbital (Parte 1)
+  integrator: 'verlet',      // 'verlet' conserva energía; 'euler' clásico
+  adaptiveSteps: true,
+  maxSubsteps: 8,
+  hillInner: 3.0,           // × radio del padre: límite interior blando (zona segura)
+  hillOuter: 0.75,          // fracción de la esfera de Hill: límite exterior
+  captureEccMax: 0.85,       // excentricidad máxima aceptada en una captura
+  densityDrag: 0.02,         // fricción suave en zonas densas (0 = sin fricción)
+  densityRadius: 180,        // × DIST_SCALE: radio de vecindario "denso"
+  hierMaxDepth: 2,          // 1 = solo lunas; 2 = lunas de luna permitidas
+  hierDetachEcc: 0.9,        // excentricidad relativa que fuerza el desprendimiento jerárquico
+  // Cámara
+  zoomMin: 0.08,
+  zoomMax: 4,
+  // Escala espacial (requiere reinicio)
+  distScale: 30
+};
 
-// Capas de visualización activables/ocultables
+const CFG = { ...CFG_DEFAULTS };
+try {
+  const saved = localStorage.getItem('orbit-cfg');
+  if (saved) Object.assign(CFG, JSON.parse(saved));
+} catch (e) {}
+
+function saveCFG() {
+  try { localStorage.setItem('orbit-cfg', JSON.stringify(CFG)); } catch (e) {}
+}
+
+let DIST_SCALE, G, SPEED_SCALE, KILL_DIST;
+function recomputeDerived() {
+  DIST_SCALE = CFG.distScale;
+  G = 500 * DIST_SCALE * DIST_SCALE;
+  SPEED_SCALE = 0.25 * Math.sqrt(DIST_SCALE);
+  KILL_DIST = CFG.killDist * DIST_SCALE;
+}
+recomputeDerived();
+
+/* ---------------- Capas ---------------- */
 const layers = { trails: true, arrows: true, predict: true, flare: true };
 
-// Cámara
+/* ---------------- Cámara ---------------- */
 const cam = { x: 0, y: 0, zoom: 0.095 };
-const MIN_ZOOM = 0.08, MAX_ZOOM = 4;
 let followTarget = null;
 
-// Estrella central
+/* ---------------- Estrella ---------------- */
 const star = { x: 0, y: 0, mass: 900, radius: 30, isStar: true };
 
 let bodies = [];
@@ -37,8 +91,8 @@ let selected = null;
 /* ---------------- Registro histórico ---------------- */
 const TYPE_ICON = {
   'creación': '✨', 'aviso': '🔔', 'fusión': '💥', 'impacto solar': '🔥',
-  'pulso planetario': '💫', 'captura de luna': '🌙', 'escape': '🚀',
-  'reinicio': '↺', 'inicio': '🪐'
+  'pulso planetario': '💫', 'captura de luna': '🌙', 'separación de luna': '🌬️', 'escape': '🚀',
+  'reinicio': '↺', 'inicio': '🪐', 'ajustes': '⚙️'
 };
 const systemLog = [];
 function logEvent(type, title, detail) {
@@ -46,7 +100,7 @@ function logEvent(type, title, detail) {
   if (systemLog.length > 400) systemLog.shift();
 }
 
-/* ---------------- Notificaciones (con icono) ---------------- */
+/* ---------------- Notificaciones ---------------- */
 let lastNotify = 0;
 function notify(title, sub, icon) {
   const now = performance.now();
@@ -97,8 +151,7 @@ let asteroidSeq = 0;
 const usedNames = new Set();
 function assignName(mass, radius) {
   if (radius < 8) { asteroidSeq++; return 'Asteroide ' + asteroidSeq; }
-  let name;
-  let guard = 0;
+  let name, guard = 0;
   do { name = PLANET_NAMES[(Math.random() * PLANET_NAMES.length) | 0]; guard++; }
   while (usedNames.has(name) && guard < 40);
   usedNames.add(name);
@@ -127,13 +180,11 @@ window.addEventListener('mousemove', e => {
 
 canvas.addEventListener('mousedown', e => {
   if (e.button === 2) {
-    panning = true;
-    followTarget = null;
+    panning = true; followTarget = null;
     ps.x = e.clientX; ps.y = e.clientY; ps.cx = cam.x; ps.cy = cam.y;
     return;
   }
   if (e.button !== 0) return;
-
   if (mode === 'select') {
     const w = s2w(e.clientX, e.clientY);
     let best = null, bd = Infinity;
@@ -141,12 +192,10 @@ canvas.addEventListener('mousedown', e => {
       const d = Math.hypot(b.x - w.x, b.y - w.y);
       if (d < b.radius + 9 / cam.zoom && d < bd) { bd = d; best = b; }
     }
-    selected = best;
-    followTarget = best;
+    selected = best; followTarget = best;
     if (best) { cam.x = best.x; cam.y = best.y; }
     return;
   }
-
   dragging = true;
   ds.x = de.x = e.clientX; ds.y = de.y = e.clientY;
 });
@@ -165,7 +214,7 @@ canvas.addEventListener('wheel', e => {
   if (panning) {
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const before = s2w(mx, my);
-    cam.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom * factor));
+    cam.zoom = Math.max(CFG.zoomMin, Math.min(CFG.zoomMax, cam.zoom * factor));
     cam.x = before.x - (mx - W / 2) / cam.zoom;
     cam.y = before.y - (my - H / 2) / cam.zoom;
     refreshZoom();
@@ -175,7 +224,7 @@ canvas.addEventListener('wheel', e => {
   }
 }, { passive: false });
 
-/* ---------------- Estadísticas y revoluciones ---------------- */
+/* ---------------- Estadísticas ---------------- */
 function newStat() {
   return { n: 0, spAvg: 0, spMax: -Infinity, spMin: Infinity, dAvg: 0, dMax: -Infinity, dMin: Infinity };
 }
@@ -234,11 +283,7 @@ function makePlanet(x, y, vx, vy, mass, pal) {
 
 function createPlanet() {
   const s = s2w(ds.x, ds.y), e = s2w(de.x, de.y);
-  const p = makePlanet(
-    s.x, s.y,
-    (e.x - s.x) * SPEED_SCALE, (e.y - s.y) * SPEED_SCALE,
-    massOf(newRadius)
-  );
+  const p = makePlanet(s.x, s.y, (e.x - s.x) * SPEED_SCALE, (e.y - s.y) * SPEED_SCALE, massOf(newRadius));
   bodies.push(p);
   const kind = p.radius >= 8 ? 'Planeta' : 'Asteroide';
   logEvent('creación', p.name + ' creado por el usuario',
@@ -251,17 +296,11 @@ function createPlanet() {
 function mergeBodies(a, b) {
   const m = a.mass + b.mass;
   const big = a.mass >= b.mass ? a : b;
-  const p = makePlanet(
-    big.x, big.y,
+  const p = makePlanet(big.x, big.y,
     (a.vx * a.mass + b.vx * b.mass) / m,
-    (a.vy * a.mass + b.vy * b.mass) / m,
-    m, big.pal
-  );
-  p.seed = big.seed;
-  p.rot = big.rot;
-  p.rotV = big.rotV;
-  p.name = big.name;
-  p.stat = big.stat || newStat();
+    (a.vy * a.mass + b.vy * b.mass) / m, m, big.pal);
+  p.seed = big.seed; p.rot = big.rot; p.rotV = big.rotV;
+  p.name = big.name; p.stat = big.stat || newStat();
   return p;
 }
 
@@ -275,14 +314,52 @@ function orbitsAround(parent, child) {
 
 function hillRadius(parent) {
   const a = Math.hypot(parent.x - star.x, parent.y - star.y) || 1;
-  return a * Math.cbrt(parent.mass / (3 * star.mass));
+  return a * Math.cbrt(parent.mass / (CFG.hillFactor * star.mass));
+}
+
+// Excentricidad de la órbita relativa de un cuerpo respecto a su padre
+function relativeEcc(child, parent) {
+  const dx = child.x - parent.x, dy = child.y - parent.y;
+  const r = Math.hypot(dx, dy) || 1;
+  const vx = child.vx - (parent.vx || 0), vy = child.vy - (parent.vy || 0);
+  const mu = G * parent.mass;
+  const v2 = vx * vx + vy * vy;
+  const E = v2 / 2 - mu / r;
+  const h = Math.abs(dx * vy - dy * vx);
+  return Math.sqrt(Math.max(0, 1 + 2 * E * h * h / (mu * mu)));
+}
+
+// Profundidad jerárquica: 1 = luna directa, 2 = luna de luna...
+function moonDepth(b) {
+  let d = 0, c = b;
+  while (c && c.moonOf) { d++; c = c.moonOf; }
+  return d;
+}
+
+// Una luna deja de estar capturada y vuelve a la dinámica solar
+function detachMoon(m, p, reason) {
+  m.moonOf = null;
+  logEvent('separación de luna', m.name + ' dejó de orbitar a ' + p.name, reason);
+  notify(m.name + ' se separó de ' + p.name, reason, '🌬️');
+}
+
+// Parejas de cuerpos muy cerca (para subpasos adaptativos y fricción densa)
+function countClosePairs() {
+  const R = CFG.densityRadius * DIST_SCALE;
+  let n = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      if (Math.hypot(bodies[i].x - bodies[j].x, bodies[i].y - bodies[j].y) < R) n++;
+    }
+  }
+  return n;
 }
 
 /* ---------------- Física ---------------- */
 function applyGravity(o, p) {
   const dx = o.x - p.x, dy = o.y - p.y;
   const d = Math.hypot(dx, dy) || 0.001;
-  const sd = Math.max(d, SOFT);
+  const sd = Math.max(d, CFG.soft);
   const a = G * o.mass / (sd * sd);
   p.ax += a * dx / sd;
   p.ay += a * dy / sd;
@@ -290,20 +367,20 @@ function applyGravity(o, p) {
 
 function flareInfluence(p, strength) {
   if (p.moonOf) return;
-  strength = strength || 1;
+  strength = (strength || 1) * CFG.flareStrength;
   const dx = p.x - star.x, dy = p.y - star.y;
   const r = Math.hypot(dx, dy) || 1;
   const ux = dx / r, uy = dy / r;
   const vr = p.vx * ux + p.vy * uy;
   const massFactor = Math.min(1, 6 / p.mass);
-  const near = Math.max(0, 1 - r / (1200 * DIST_SCALE));
-  const far = Math.max(0, 1 - r / (3500 * DIST_SCALE));
-  const distFactor = (0.55 * near + 0.12 * far) * strength;
+  const near = Math.max(0, 1 - r / (CFG.flareNear * DIST_SCALE));
+  const far = Math.max(0, 1 - r / (CFG.flareFar * DIST_SCALE));
+  const distFactor = (CFG.flareDampNear * near + CFG.flareDampFar * far) * strength;
   const damp = 0.45 * massFactor * distFactor;
   p.vx -= ux * vr * damp;
   p.vy -= uy * vr * damp;
-  const nearPush = Math.max(0, 1 - r / (500 * DIST_SCALE));
-  const push = 4 * nearPush * massFactor * strength;
+  const nearPush = Math.max(0, 1 - r / (CFG.flarePushR * DIST_SCALE));
+  const push = CFG.flarePush * nearPush * massFactor * strength;
   p.vx += ux * push;
   p.vy += uy * push;
 }
@@ -314,7 +391,7 @@ function dampMoon(moon, parent) {
   const ux = dx / r, uy = dy / r;
   const rvx = moon.vx - (parent.vx || 0), rvy = moon.vy - (parent.vy || 0);
   const vr = rvx * ux + rvy * uy;
-  const damp = 0.35 * Math.min(1, 6 / moon.mass);
+  const damp = CFG.moonDamp * Math.min(1, CFG.moonDampMass / moon.mass);
   moon.vx -= ux * vr * damp;
   moon.vy -= uy * vr * damp;
 }
@@ -389,7 +466,7 @@ function update(dt) {
       const child = parent === a ? b : a;
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const collides = orbitsAround(parent, child)
-        ? d < 0.5 * parent.radius
+        ? d < CFG.moonFusion * parent.radius
         : d < a.radius + b.radius;
       if (collides) {
         const m = mergeBodies(a, b);
@@ -419,30 +496,74 @@ function update(dt) {
   if (flareTriggered) {
     const strength = Math.min(2.2, 0.8 + flareStrength / 6);
     spawnFlare(star.x, star.y, strength);
-    for (const b of bodies) flareInfluence(b, 1.4);
+    for (const b of bodies) flareInfluence(b, CFG.flareImpact);
     flareTriggered = false;
     flareStrength = 0;
   }
 
   pulseTimer -= dt;
   if (pulseTimer <= 0) {
-    pulseTimer = 3.5 + Math.random() * 5.5;
+    pulseTimer = CFG.flareInterval * (0.6 + Math.random() * 0.8);
     spawnFlare(star.x, star.y, 0.5 + Math.random() * 1.2);
     for (const b of bodies) flareInfluence(b, 1);
   }
 
-  const sub = Math.max(1, Math.round(timeScale));
-  const sdt = dt / sub;
-  for (let s = 0; s < sub; s++) {
-    for (let i = bodies.length - 1; i >= 0; i--) {
-      const p = bodies[i];
-      p.ax = 0; p.ay = 0;
-      for (const o of bodies) { if (o !== p) applyGravity(o, p); }
+  // Aceleraciones gravitatorias (gravedad mutua + estrella)
+  function computeAccels() {
+    for (const p of bodies) { p.ax = 0; p.ay = 0; }
+    for (const p of bodies) {
+      for (const o of bodies) if (o !== p) applyGravity(o, p);
       applyGravity(star, p);
-      p.vx += p.ax * sdt;
-      p.vy += p.ay * sdt;
-      p.x += p.vx * sdt;
-      p.y += p.vy * sdt;
+    }
+  }
+
+  // Subpasos: base según velocidad de simulación; extra si hay cuerpos muy cerca
+  let sub = Math.max(1, Math.round(timeScale));
+  if (CFG.adaptiveSteps) {
+    const close = countClosePairs();
+    sub = Math.min(CFG.maxSubsteps, sub + Math.min(4, Math.floor(close / 3)));
+  }
+  const sdt = dt / sub;
+
+  if (CFG.integrator === 'verlet') {
+    // Velocity Verlet: conserva energía, las órbitas no se encogen ni derivan
+    for (let s = 0; s < sub; s++) {
+      computeAccels();
+      for (const p of bodies) {
+        p.x += p.vx * sdt + 0.5 * p.ax * sdt * sdt;
+        p.y += p.vy * sdt + 0.5 * p.ay * sdt * sdt;
+      }
+      for (const p of bodies) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
+      computeAccels();
+      for (const p of bodies) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
+    }
+  } else {
+    // Euler semi-implícito clásico
+    for (let s = 0; s < sub; s++) {
+      computeAccels();
+      for (const p of bodies) {
+        p.vx += p.ax * sdt;
+        p.vy += p.ay * sdt;
+        p.x += p.vx * sdt;
+        p.y += p.vy * sdt;
+      }
+    }
+  }
+
+  // Fricción suave en zonas densas: solo cuerpos no-luna con vecinos cerca
+  if (CFG.densityDrag > 0) {
+    const R = CFG.densityRadius * DIST_SCALE;
+    for (const p of bodies) {
+      if (p.moonOf) continue;
+      let n = 0;
+      for (const o of bodies) {
+        if (o === p || o.moonOf) continue;
+        if (Math.hypot(p.x - o.x, p.y - o.y) < R) n++;
+      }
+      if (n > 1) {
+        const k = Math.min(0.25, CFG.densityDrag * (n - 1) * sdt);
+        p.vx *= 1 - k; p.vy *= 1 - k;
+      }
     }
   }
   for (const p of bodies) {
@@ -462,28 +583,33 @@ function update(dt) {
     }
   }
 
-  if (bodies.length > MAX_BODIES) bodies.length = MAX_BODIES;
+  if (bodies.length > CFG.maxBodies) bodies.length = CFG.maxBodies;
 
-  // Estabilidad de lunas
+  // Estabilidad de lunas: órbita relativa al padre dentro de su esfera de Hill
   for (const m of bodies) {
     if (!m.moonOf) continue;
     const p = m.moonOf;
     if (!bodies.includes(p)) { m.moonOf = null; continue; }
+    // Jerarquía limitada: una luna de luna muy excéntrica se desprende
+    if (p.moonOf && moonDepth(m) > CFG.hierMaxDepth && relativeEcc(m, p) > CFG.hierDetachEcc) {
+      detachMoon(m, p, 'luna de luna con órbita inestable (nivel ' + moonDepth(m) + ')');
+      continue;
+    }
     const rH = hillRadius(p);
-    const rMin = p.radius * 1.8;
-    const rMax = 0.9 * rH;
+    const rMin = CFG.hillInner * p.radius;      // zona segura interior
+    const rMax = CFG.hillOuter * rH;            // límite exterior de la Hill
     let dx = m.x - p.x, dy = m.y - p.y;
     let r = Math.hypot(dx, dy) || 1;
-    if (r > rMax * 1.5) {
-      const ang = Math.atan2(dy, dx);
-      dx = Math.cos(ang) * rMax; dy = Math.sin(ang) * rMax;
-      const vc = Math.sqrt(G * p.mass / rMax);
-      m.vx = (p.vx || 0) + -Math.sin(ang) * vc;
-      m.vy = (p.vy || 0) + Math.cos(ang) * vc;
-      r = rMax;
-    }
+    // Cuenta frames fuera de la Hill: solo se libera si la inestabilidad es persistente
+    if (r > rMax * 2.0) {
+      m._unstable = (m._unstable || 0) + 1;
+      if (m._unstable >= 40) {
+        detachMoon(m, p, 'permanece fuera de la esfera de Hill (' + Math.round(r) + ' u)');
+        continue;
+      }
+    } else { m._unstable = 0; }
     let rvx = m.vx - (p.vx || 0), rvy = m.vy - (p.vy || 0);
-    const sub2 = 4, h = dt / sub2;
+    const sub2 = 8, h = dt / sub2;
     for (let s = 0; s < sub2; s++) {
       r = Math.hypot(dx, dy) || 1;
       const ux = dx / r, uy = dy / r;
@@ -491,14 +617,26 @@ function update(dt) {
       rvx -= ux * a * h; rvy -= uy * a * h;
       dx += rvx * h; dy += rvy * h;
       r = Math.hypot(dx, dy) || 1;
-      if (r > rMax) { const s2 = rMax / r; dx *= s2; dy *= s2; rvx *= 0.85; rvy *= 0.85; }
+      // Recorte de velocidad radial: frena la deriva de marea manteniendo la excentricidad
+      const vr = rvx * ux + rvy * uy;
+      rvx -= ux * vr * 0.05; rvy -= uy * vr * 0.05;
+      if (r > rMax * 0.8) {
+        const over = (r - rMax * 0.8) / (0.2 * rMax);
+        rvx -= ux * (vr * 0.15 + 1.4 * over);
+        rvy -= uy * (vr * 0.15 + 1.4 * over);
+      }
+      if (r > rMax) {
+        const s2 = rMax / r; dx *= s2; dy *= s2;
+        rvx *= 0.7; rvy *= 0.7;
+        rvx -= ux * 2.0; rvy -= uy * 2.0;
+      }
       else if (r < rMin) { const s2 = rMin / r; dx *= s2; dy *= s2; }
     }
     m.x = (p.x || 0) + dx; m.y = (p.y || 0) + dy;
     m.vx = (p.vx || 0) + rvx; m.vy = (p.vy || 0) + rvy;
   }
 
-  // Captura de lunas
+  // Captura de lunas: solo cuerpos estables (ligados, en zona segura, poca excentricidad)
   for (const c of bodies) {
     let parent = null, pd = Infinity;
     for (const p of bodies) {
@@ -508,23 +646,20 @@ function update(dt) {
       if (d < pd) { pd = d; parent = p; }
     }
     const rH = parent ? hillRadius(parent) : 0;
-    if (parent && pd < 0.75 * rH) {
+    const depth = parent && parent.moonOf ? moonDepth(parent) + 1 : 1;
+    const stable = !!(parent
+      && pd < CFG.captureRadius * rH
+      && pd > 0.1 * rH
+      && depth <= CFG.hierMaxDepth
+      && relativeEcc(c, parent) < CFG.captureEccMax);
+    if (stable) {
       c.bindCount = (c.bindCount || 0) + 1;
-      if (c.bindCount >= 25 && !c.moonOf) {
+      if (c.bindCount >= CFG.captureTicks && !c.moonOf) {
         c.moonOf = parent;
-        const rdx = c.x - parent.x, rdy = c.y - parent.y;
-        const rr = Math.hypot(rdx, rdy) || 1;
-        const rvc = Math.sqrt(G * parent.mass / rr);
-        let rrx = c.vx - (parent.vx || 0), rry = c.vy - (parent.vy || 0);
-        const rsp = Math.hypot(rrx, rry) || 1;
-        if (rsp > 1.05 * rvc) {
-          const s = 1.05 * rvc / rsp;
-          c.vx = (parent.vx || 0) + rrx * s;
-          c.vy = (parent.vy || 0) + rry * s;
-        }
+        // Se conserva la velocidad natural de la captura: la órbita puede ser elíptica
         c.name = moonName();
         logEvent('captura de luna', parent.name + ' tiene una luna: ' + c.name,
-          'Satélite capturado · masa ' + c.mass.toFixed(1) + ' u');
+          'Satélite estable · masa ' + c.mass.toFixed(1) + ' u · excentricidad ' + relativeEcc(c, parent).toFixed(2));
         notify(parent.name + ' capturó una luna: ' + c.name,
           'Satélite · masa ' + c.mass.toFixed(1) + ' u · orbita a ' + parent.name, '🌙');
       }
@@ -742,13 +877,13 @@ function predictOrbit(x, y, vx, vy) {
     let ax = 0, ay = 0;
     let dx = star.x - px, dy = star.y - py;
     let d = Math.hypot(dx, dy) || 0.001;
-    let sd = Math.max(d, SOFT);
+    let sd = Math.max(d, CFG.soft);
     let a = G * star.mass / (sd * sd);
     ax += a * dx / sd; ay += a * dy / sd;
     for (const b of bodies) {
       dx = b.x - px; dy = b.y - py;
       d = Math.hypot(dx, dy) || 0.001;
-      sd = Math.max(d, SOFT);
+      sd = Math.max(d, CFG.soft);
       a = G * b.mass / (sd * sd);
       ax += a * dx / sd; ay += a * dy / sd;
     }
@@ -826,7 +961,7 @@ function draw(t) {
 }
 
 /* =========================================================
-   GESTIÓN DE VENTANAS
+   VENTANAS
    ========================================================= */
 const modal = document.getElementById('modal');
 const modalTitle = document.getElementById('modalTitle');
@@ -841,13 +976,13 @@ const WINDOW_CONTENT = {
     '<b>Tamaño:</b> gira la rueda del ratón para cambiar el tamaño del próximo cuerpo (se previsualiza con un círculo punteado).<br>' +
     '<b>Vista:</b> botón derecho + rueda = zoom alrededor del cursor; botón derecho arrastrando = desplazar la vista.<br>' +
     '<b>Seleccionar:</b> activa Seleccionar y pulsa un cuerpo para abrir su ficha de datos orbitales.<br>' +
-    '<b>Pausa:</b> puedes dibujar cuerpos aunque la simulación esté detenida.' },
+    '<b>Ajustes:</b> abre la ventana ⚙️ Ajustes para modificar fuerzas, alcances y física de la simulación.' },
   sys: { title: '🌌 Resumen del sistema', body:
     '<b>Gravedad:</b> F = G·m/d² entre todos los cuerpos; un cuerpo pequeño pero cercano atrae más que uno grande y lejano, de modo que puede formar lunas.<br>' +
-    '<b>Colisiones:</b> al chocar, ambos cuerpos se fusionan y suman masa y momento (nunca se fragmentan). Un satélite que orbita a un planeta solo se fusiona si llega a su núcleo (el 50% de su radio), no por rozar su superficie.<br>' +
-    '<b>Estrella:</b> absorbe los cuerpos que chocan con ella y emite llamaradas; también emite pulsos aleatorios. Las llamaradas empujan suavemente los cuerpos cercanos y reducen la excentricidad (más en pequeños/cercanos, menos en grandes/lejanos).<br>' +
-    '<b>Nombres:</b> los cuerpos pequeños son asteroides numerados; los grandes son planetas con nombre.<br>' +
-    '<b>Distancia:</b> las distancias espaciales están ×30; los radios son visuales, no a escala. Los cuerpos que escapan demasiado lejos se borran solos.' }
+    '<b>Colisiones:</b> al chocar, ambos cuerpos se fusionan y suman masa y momento. Un satélite que orbita a un planeta solo se fusiona si llega a su núcleo (el 50% de su radio).<br>' +
+    '<b>Estrella:</b> absorbe cuerpos que chocan con ella y emite llamaradas; también emite pulsos aleatorios.<br>' +
+    '<b>Escala:</b> las distancias espaciales están ×30; los radios son visuales, no a escala.<br>' +
+    '<b>Ajustes:</b> todos estos valores son configurables desde la ventana ⚙️ Ajustes.' }
 };
 
 function renderWindow() {
@@ -862,6 +997,9 @@ function renderWindow() {
   } else if (key === 'log') {
     modalTitle.textContent = '📜 Registro del sistema';
     buildLog(modalBody);
+  } else if (key === 'settings') {
+    modalTitle.textContent = '⚙️ Ajustes de simulación';
+    buildSettings(modalBody);
   }
 }
 
@@ -886,12 +1024,211 @@ function updateWindowButtons() {
   document.getElementById('btnSys').classList.toggle('active', currentWindowKey === 'sys');
   document.getElementById('btnList').classList.toggle('active', currentWindowKey === 'planets');
   document.getElementById('btnLog').classList.toggle('active', currentWindowKey === 'log');
+  document.getElementById('btnSettings').classList.toggle('active', currentWindowKey === 'settings');
 }
 
 modalBackdrop.addEventListener('click', closeWindow);
 document.getElementById('modalClose').addEventListener('click', closeWindow);
 
-/* ---------------- Lista de cuerpos con miniaturas y lunas anidadas ---------------- */
+/* =========================================================
+   VENTANA DE AJUSTES
+   ========================================================= */
+function makeSlider(parent, opts) {
+  const row = document.createElement('div');
+  row.className = 'srow';
+  const lbl = document.createElement('label');
+  lbl.textContent = opts.label;
+  const inp = document.createElement('input');
+  inp.type = 'range';
+  inp.min = opts.min;
+  inp.max = opts.max;
+  inp.step = opts.step || 0.01;
+  inp.value = opts.value !== undefined ? opts.value : CFG[opts.key];
+  const val = document.createElement('b');
+  const fmt = opts.format || (v => v);
+  val.textContent = fmt(inp.value);
+  inp.addEventListener('input', () => {
+    const v = parseFloat(inp.value);
+    if (!opts.noBind) { CFG[opts.key] = v; saveCFG(); }
+    val.textContent = fmt(inp.value);
+    if (opts.onchange) opts.onchange(v);
+  });
+  row.append(lbl, inp, val);
+  parent.append(row);
+  return { row, inp, val };
+}
+
+function makeSelect(parent, opts) {
+  const row = document.createElement('div');
+  row.className = 'srow';
+  const lbl = document.createElement('label');
+  lbl.textContent = opts.label;
+  const sel = document.createElement('select');
+  sel.className = 'sel';
+  for (const [val, txt] of opts.options) {
+    const o = document.createElement('option');
+    o.value = val; o.textContent = txt;
+    sel.append(o);
+  }
+  sel.value = CFG[opts.key];
+  const val = document.createElement('b');
+  sel.addEventListener('change', () => {
+    CFG[opts.key] = sel.value;
+    saveCFG();
+    val.textContent = sel.selectedOptions[0]?.textContent || '';
+  });
+  val.textContent = sel.selectedOptions[0]?.textContent || '';
+  row.append(lbl, sel, val);
+  parent.append(row);
+}
+
+function makeCheck(parent, opts) {
+  const row = document.createElement('div');
+  row.className = 'srow check';
+  const lbl = document.createElement('label');
+  lbl.textContent = opts.label;
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = !!CFG[opts.key];
+  cb.addEventListener('change', () => { CFG[opts.key] = cb.checked; saveCFG(); });
+  row.append(lbl, cb);
+  parent.append(row);
+}
+
+function buildSettings(container) {
+  container.innerHTML = '';
+  let pendingDistScale = CFG.distScale;
+
+  // ---------- Estabilidad orbital (Parte 1) ----------
+  const s0 = document.createElement('div');
+  s0.className = 'sect';
+  s0.innerHTML = '<h4>🛡️ Estabilidad orbital</h4>';
+  makeSelect(s0, { label: 'Integrador de gravedad', key: 'integrator', options: [
+    ['verlet', 'Velocity Verlet (conserva energía)'],
+    ['euler', 'Euler clásico (más simple)']
+  ]});
+  makeCheck(s0, { label: 'Subpasos adaptativos', key: 'adaptiveSteps' });
+  makeSlider(s0, { label: 'Máx. subpasos', key: 'maxSubsteps', min: 2, max: 12, step: 1, format: v => (+v).toFixed(0) });
+  makeSlider(s0, { label: 'Zona segura interior (× radio)', key: 'hillInner', min: 1.5, max: 5, step: 0.1, format: v => (+v).toFixed(1) + '×' });
+  makeSlider(s0, { label: 'Límite exterior de la Hill', key: 'hillOuter', min: 0.4, max: 1, step: 0.05, format: v => (+v).toFixed(2) });
+  makeSlider(s0, { label: 'Excentricidad máx. en captura', key: 'captureEccMax', min: 0.5, max: 0.98, step: 0.02, format: v => (+v).toFixed(2) });
+  makeSlider(s0, { label: 'Fricción en zonas densas', key: 'densityDrag', min: 0, max: 0.2, step: 0.005, format: v => (+v).toFixed(3) });
+  makeSlider(s0, { label: 'Radio de vecindad densa', key: 'densityRadius', min: 60, max: 600, step: 20, format: v => (+v).toFixed(0) + ' u' });
+  makeSlider(s0, { label: 'Niveles de lunas de lunas', key: 'hierMaxDepth', min: 1, max: 3, step: 1, format: v => (+v).toFixed(0) });
+  const n0 = document.createElement('div');
+  n0.className = 'note';
+  n0.textContent = 'Verlet reduce la deriva de energía; la zona interior evita caídas al núcleo; fuera del límite exterior la luna se libera a órbita solar; la fricción densa frena suavemente solo a cuerpos con vecinos; los niveles altos de jerarquía se desprenden si su órbita es muy excéntrica.';
+  s0.append(n0);
+  container.append(s0);
+
+  // ---------- Llamaradas solares ----------
+  const s1 = document.createElement('div');
+  s1.className = 'sect';
+  s1.innerHTML = '<h4>⚡ Llamaradas solares</h4>';
+  makeSlider(s1, { label: 'Fuerza global', key: 'flareStrength', min: 0.1, max: 3, step: 0.1, format: v => (+v).toFixed(1) + '×' });
+  makeSlider(s1, { label: 'Alcance cercano', key: 'flareNear', min: 200, max: 3000, step: 50, format: v => v + ' u' });
+  makeSlider(s1, { label: 'Alcance lejano', key: 'flareFar', min: 1000, max: 6000, step: 100, format: v => v + ' u' });
+  makeSlider(s1, { label: 'Amortiguación cercana', key: 'flareDampNear', min: 0, max: 1, step: 0.02, format: v => (+v).toFixed(2) });
+  makeSlider(s1, { label: 'Empuje radial', key: 'flarePush', min: 0, max: 20, step: 0.5, format: v => (+v).toFixed(1) });
+  makeSlider(s1, { label: 'Impulso por impacto', key: 'flareImpact', min: 0.5, max: 3, step: 0.1, format: v => (+v).toFixed(1) + '×' });
+  makeSlider(s1, { label: 'Intervalo entre pulsos', key: 'flareInterval', min: 2, max: 15, step: 0.5, format: v => (+v).toFixed(1) + ' s' });
+  container.append(s1);
+
+  // ---------- Pulsos planetarios ----------
+  const s2 = document.createElement('div');
+  s2.className = 'sect';
+  s2.innerHTML = '<h4>💫 Pulsos planetarios (al absorber masa)</h4>';
+  makeSlider(s2, { label: 'Amortiguación de lunas', key: 'moonDamp', min: 0, max: 1, step: 0.02, format: v => (+v).toFixed(2) });
+  makeSlider(s2, { label: 'Fusión al orbitar', key: 'moonFusion', min: 0.1, max: 1.5, step: 0.05, format: v => (+v).toFixed(2) + '×' });
+  const n2 = document.createElement('div');
+  n2.className = 'note';
+  n2.textContent = '"Fusión al orbitar" indica qué fracción del radio del padre debe alcanzar una luna para fusionarse con él (el resto del tiempo, la luna orbita sin peligro).';
+  s2.append(n2);
+  container.append(s2);
+
+  // ---------- Física ----------
+  const s3 = document.createElement('div');
+  s3.className = 'sect';
+  s3.innerHTML = '<h4>🌌 Física del espacio</h4>';
+  makeSlider(s3, { label: 'Suavizado de singularidad', key: 'soft', min: 1, max: 100, step: 1, format: v => (+v).toFixed(0) + ' u' });
+  makeSlider(s3, { label: 'Máx. cuerpos', key: 'maxBodies', min: 50, max: 500, step: 10, format: v => (+v).toFixed(0) });
+  makeSlider(s3, { label: 'Distancia de borrado', key: 'killDist', min: 500, max: 5000, step: 100, format: v => (+v).toFixed(0) + ' u' });
+  makeSlider(s3, { label: 'Factor de esfera de Hill', key: 'hillFactor', min: 1, max: 10, step: 0.5, format: v => (+v).toFixed(1) });
+  container.append(s3);
+
+  // ---------- Cámara y captura ----------
+  const s4 = document.createElement('div');
+  s4.className = 'sect';
+  s4.innerHTML = '<h4>📷 Cámara y captura de lunas</h4>';
+  makeSlider(s4, { label: 'Zoom mínimo', key: 'zoomMin', min: 0.02, max: 0.5, step: 0.01, format: v => (+v).toFixed(2) + '×' });
+  makeSlider(s4, { label: 'Zoom máximo', key: 'zoomMax', min: 1, max: 10, step: 0.5, format: v => (+v).toFixed(1) + '×' });
+  makeSlider(s4, { label: 'Radio de captura (× Hill)', key: 'captureRadius', min: 0.3, max: 1, step: 0.05, format: v => (+v).toFixed(2) });
+  makeSlider(s4, { label: 'Velocidad máxima en captura', key: 'captureSpeed', min: 0.9, max: 1.5, step: 0.05, format: v => (+v).toFixed(2) + '×' });
+  makeSlider(s4, { label: 'Ticks para capturar', key: 'captureTicks', min: 5, max: 100, step: 5, format: v => (+v).toFixed(0) });
+  container.append(s4);
+
+  // ---------- Escala espacial (requiere reinicio) ----------
+  const s5 = document.createElement('div');
+  s5.className = 'sect';
+  s5.innerHTML = '<h4>⚠️ Escala espacial</h4>';
+  makeSlider(s5, {
+    label: 'Multiplicador de distancia',
+    key: 'distScale', min: 10, max: 60, step: 1,
+    value: CFG.distScale, noBind: true,
+    format: v => (+v).toFixed(0) + '×',
+    onchange: v => { pendingDistScale = v; }
+  });
+  const note = document.createElement('div');
+  note.className = 'note warn';
+  note.textContent = 'Cambiar la escala recalibra la gravedad (G ∝ escala²) y todas las órbitas. Pulsa "Aplicar y reiniciar" para que el nuevo valor surta efecto; el resto de ajustes se aplican al instante.';
+  s5.append(note);
+  const sact = document.createElement('div');
+  sact.className = 'sact';
+  const applyBtn = document.createElement('button');
+  applyBtn.className = 'warn';
+  applyBtn.textContent = '⚙️ Aplicar y reiniciar';
+  applyBtn.addEventListener('click', () => {
+    const old = CFG.distScale;
+    CFG.distScale = pendingDistScale;
+    recomputeDerived();
+    saveCFG();
+    bodies = []; selected = null; followTarget = null;
+    dataWindow.classList.remove('open');
+    seedDemo();
+    logEvent('ajustes', 'Escala espacial cambiada', old + '× → ' + CFG.distScale + '× · simulación reiniciada');
+    notify('Escala aplicada', 'Simulación reiniciada con escala ' + CFG.distScale + '×', '⚙️');
+    closeWindow();
+  });
+  sact.append(applyBtn);
+  s5.append(sact);
+  container.append(s5);
+
+  // ---------- Pie: restaurar / cerrar ----------
+  const foot = document.createElement('div');
+  foot.className = 'sfoot';
+  const resetBtn = document.createElement('button');
+  resetBtn.className = 'ghost';
+  resetBtn.textContent = '↺ Restaurar valores por defecto';
+  resetBtn.addEventListener('click', () => {
+    Object.assign(CFG, CFG_DEFAULTS);
+    recomputeDerived();
+    saveCFG();
+    pendingDistScale = CFG.distScale;
+    renderWindow();
+    logEvent('ajustes', 'Ajustes restaurados a valores por defecto', '');
+    notify('Ajustes restaurados', 'Todos los valores vuelven a los originales', '↺');
+  });
+  foot.append(resetBtn);
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = 'Cerrar';
+  closeBtn.addEventListener('click', closeWindow);
+  foot.append(closeBtn);
+  container.append(foot);
+}
+
+/* =========================================================
+   LISTA DE CUERPOS
+   ========================================================= */
 function makeBodyRow(b, depth) {
   const row = document.createElement('div');
   row.className = 'brow' + (selected === b ? ' sel' : '') + (depth > 0 ? ' moon' : '');
@@ -920,23 +1257,20 @@ function makeBodyRow(b, depth) {
   title.append(kind);
   info.append(title);
 
+  const s = b.stat || { n: 0 };
+  const f = (v, n) => n > 1 ? v.toFixed(1) : '—';
   const line1 = document.createElement('div');
   line1.className = 'brow-line';
   line1.textContent = 'Masa ' + b.mass.toFixed(1) + ' u · Radio ' + b.radius.toFixed(1) + ' px';
   info.append(line1);
-
-  const s = b.stat || { n: 0 };
-  const f = (v, n) => n > 1 ? v.toFixed(1) : '—';
   const line2 = document.createElement('div');
   line2.className = 'brow-line';
   line2.textContent = 'Vel · med ' + f(s.spAvg, s.n) + ' · máx ' + f(s.spMax, s.n) + ' · mín ' + f(s.spMin, s.n);
   info.append(line2);
-
   const line3 = document.createElement('div');
   line3.className = 'brow-line';
   line3.textContent = 'Dist · med ' + f(s.dAvg, s.n) + ' · máx ' + f(s.dMax, s.n) + ' · mín ' + f(s.dMin, s.n);
   info.append(line3);
-
   const line4 = document.createElement('div');
   line4.className = 'brow-line';
   let rev = 'Vueltas a la estrella: ' + (b.revStar || 0);
@@ -968,7 +1302,6 @@ function buildPlanetList(container) {
   head.className = 'list-head';
   head.textContent = 'Cuerpos (' + bodies.length + ') · mayor a menor';
   container.append(head);
-
   const top = bodies.filter(b => !b.moonOf || !bodies.includes(b.moonOf))
                     .sort((a, b) => b.mass - a.mass);
   if (!top.length) {
@@ -982,7 +1315,9 @@ function buildPlanetList(container) {
   container.scrollTop = sc;
 }
 
-/* ---------------- Registro ---------------- */
+/* =========================================================
+   REGISTRO
+   ========================================================= */
 function downloadLog() {
   const text = systemLog
     .map(e => '[' + e.t + '] (' + e.type + ') ' + e.title + ' — ' + e.detail)
@@ -1007,7 +1342,6 @@ function buildLog(container) {
   b.addEventListener('click', downloadLog);
   dl.append(b);
   container.append(dl);
-
   if (!systemLog.length) {
     const e = document.createElement('div');
     e.className = 'empty';
@@ -1016,7 +1350,6 @@ function buildLog(container) {
     container.scrollTop = sc;
     return;
   }
-
   for (const ev of [...systemLog].reverse()) {
     const row = document.createElement('div');
     row.className = 'log-entry';
@@ -1043,7 +1376,9 @@ function buildLog(container) {
   container.scrollTop = sc;
 }
 
-/* ---------------- Ficha de datos del seleccionado ---------------- */
+/* =========================================================
+   FICHA DEL SELECCIONADO
+   ========================================================= */
 function fmt(n, d = 1) { return n.toFixed(d); }
 
 function updateInfo() {
@@ -1054,7 +1389,8 @@ function updateInfo() {
   }
   dataWindow.classList.add('open');
   const p = selected;
-  document.getElementById('dwName').textContent = (p.moonOf ? '🌙 ' : (p.radius >= 8 ? '🪐 ' : '☄️ ')) + p.name;
+  document.getElementById('dwName').textContent =
+    (p.moonOf ? '🌙 ' : (p.radius >= 8 ? '🪐 ' : '☄️ ')) + p.name;
   const mu = G * star.mass;
   const r = Math.hypot(p.x, p.y);
   const v2 = p.vx * p.vx + p.vy * p.vy;
@@ -1098,7 +1434,9 @@ document.getElementById('dwClose').addEventListener('click', () => {
   dataWindow.classList.remove('open');
 });
 
-/* ---------------- HUD ---------------- */
+/* =========================================================
+   HUD
+   ========================================================= */
 function refreshSize() {
   document.getElementById('sizeVal').textContent = newRadius;
   document.getElementById('massVal').textContent = (Math.round(massOf(newRadius) * 10) / 10).toFixed(1);
@@ -1108,10 +1446,10 @@ function refreshZoom() {
 }
 
 document.getElementById('btnZoomIn').addEventListener('click', () => {
-  cam.zoom = Math.min(MAX_ZOOM, cam.zoom * 1.3); refreshZoom();
+  cam.zoom = Math.min(CFG.zoomMax, cam.zoom * 1.3); refreshZoom();
 });
 document.getElementById('btnZoomOut').addEventListener('click', () => {
-  cam.zoom = Math.max(MIN_ZOOM, cam.zoom / 1.3); refreshZoom();
+  cam.zoom = Math.max(CFG.zoomMin, cam.zoom / 1.3); refreshZoom();
 });
 document.getElementById('btnCenter').addEventListener('click', () => {
   cam.x = 0; cam.y = 0; refreshZoom();
@@ -1146,22 +1484,19 @@ document.getElementById('btnHelp').addEventListener('click', () => openWindow('h
 document.getElementById('btnSys').addEventListener('click', () => openWindow('sys'));
 document.getElementById('btnList').addEventListener('click', () => openWindow('planets'));
 document.getElementById('btnLog').addEventListener('click', () => openWindow('log'));
+document.getElementById('btnSettings').addEventListener('click', () => openWindow('settings'));
 
 /* ---------------- Pausa, velocidad, reset ---------------- */
 function togglePause() {
   paused = !paused;
-  const lbl = paused ? '▶ Reanudar' : '⏸ Pausa';
-  const lp = document.getElementById('btnPause');
-  if (lp) lp.textContent = lbl;
+  document.getElementById('btnPause').textContent = paused ? '▶ Reanudar' : '⏸ Pausa';
 }
 document.getElementById('btnPause').addEventListener('click', togglePause);
 
 function setSpeed(s) {
   timeScale = s;
   const map = { 1: 'btnSpeed1', 2: 'btnSpeed2', 4: 'btnSpeed4' };
-  for (const v of [1, 2, 4]) {
-    document.getElementById(map[v]).classList.toggle('active', v === s);
-  }
+  for (const v of [1, 2, 4]) document.getElementById(map[v]).classList.toggle('active', v === s);
 }
 document.getElementById('btnSpeed1').addEventListener('click', () => setSpeed(1));
 document.getElementById('btnSpeed2').addEventListener('click', () => setSpeed(2));
@@ -1191,7 +1526,7 @@ function seedDemo() {
   const p = makePlanet(r, 0, 0, v, massOf(32), PALETTES[2]);
   bodies.push(p);
   logEvent('inicio', 'Planeta de demostración ' + p.name + ' creado',
-    'masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px · órbita circular de ejemplo');
+    'masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px');
 }
 
 /* ---------------- Bucle principal ---------------- */
@@ -1210,10 +1545,8 @@ function loop(t) {
   }
   draw(t);
   updateInfo();
-
   if (currentWindowKey === 'planets' && (++listFrame % 30 === 0)) renderWindow();
   if (currentWindowKey === 'log' && (++logFrame % 30 === 0)) renderWindow();
-
   document.getElementById('bodyVal').textContent = bodies.length;
   requestAnimationFrame(loop);
 }

@@ -9,12 +9,11 @@
 </head>
 <body>
 
-<!-- ===== Panel izquierdo: SOLO capas ===== -->
 <div class="panel left">
   <h1><span class="emoji">🪐</span> Órbitas</h1>
   <div class="label">Capas</div>
   <div class="layergrid">
-    <button class="layer active" id="lyTrails" title="Líneas de órbita: dibuja la elipse completa de cada cuerpo alrededor de su atraedor (la estrella o un planeta dominante).">
+    <button class="layer active" id="lyTrails" title="Líneas de órbita: dibuja la elipse completa de cada cuerpo alrededor de su atraedor.">
       <span class="emoji">🪐</span><span class="lbl">Órbitas</span>
     </button>
     <button class="layer active" id="lyArrows" title="Vectores de velocidad: flecha en cada cuerpo que indica su dirección y magnitud actuales.">
@@ -29,7 +28,6 @@
   </div>
 </div>
 
-<!-- ===== Panel derecho: controles + ventanas ===== -->
 <div class="panel right">
   <h2>Herramientas</h2>
   <div class="toolgrid">
@@ -58,22 +56,25 @@
 
   <div class="label">Ventanas</div>
   <div class="wingrid">
-    <button class="winbtn" id="btnHelp" title="Cómo jugar: controles y gestos básicos">
+    <button class="winbtn" id="btnHelp" title="Cómo jugar">
       <span class="emoji">📖</span><span class="lbl">Jugar</span>
     </button>
-    <button class="winbtn" id="btnSys" title="Resumen del sistema: física, colisiones, llamaradas y nombres">
+    <button class="winbtn" id="btnSys" title="Resumen del sistema">
       <span class="emoji">🌌</span><span class="lbl">Sistema</span>
     </button>
-    <button class="winbtn" id="btnList" title="Cuerpos: planetas y lunas, con miniaturas y estadísticas">
+    <button class="winbtn" id="btnList" title="Cuerpos: planetas y lunas">
       <span class="emoji">🪐</span><span class="lbl">Planetas</span>
     </button>
-    <button class="winbtn" id="btnLog" title="Registro histórico del sistema, descargable">
+    <button class="winbtn" id="btnLog" title="Registro histórico del sistema">
       <span class="emoji">📜</span><span class="lbl">Registro</span>
     </button>
   </div>
+
+  <button class="winset" id="btnSettings" title="Ajustes avanzados de simulación: fuerzas, alcances, física y escala">
+    <span class="emoji">⚙️</span> Ajustes de simulación
+  </button>
 </div>
 
-<!-- ===== Ventana modal central (Jugar / Sistema / Planetas / Registro) ===== -->
 <div id="modalBackdrop" class="modal-backdrop"></div>
 <div id="modal" class="modal">
   <header>
@@ -83,7 +84,6 @@
   <div class="modal-body" id="modalBody"></div>
 </div>
 
-<!-- ===== Ventana flotante de datos del cuerpo seleccionado ===== -->
 <div id="dataWindow" class="window data-window">
   <header>
     <h3 id="dwName">—</h3>
@@ -111,7 +111,6 @@
 
 <div id="toastWrap"></div>
 
-<!-- ===== Barra inferior: simulación ===== -->
 <div class="speedbar">
   <button id="btnPause">⏸ Pausa</button>
   <span class="speedlabel">Velocidad</span>
@@ -126,5 +125,7 @@
 
 <script src="nombres.js"></script>
 <script src="script.js"></script>
+<!-- <script src="physics.js"></script>
+<script src="ui.js"></script> -->
 </body>
 </html>
