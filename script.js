@@ -388,6 +388,40 @@ function countClosePairs() {
   return n;
 }
 
+// Anillo de asteroides: cuerpos pequeños con órbitas muy parecidas se acercan,
+// reducen diferencia radial y amortiguan velocidad relativa hasta compartir órbita y fusionarse
+function asteroidCohesion(dt) {
+  const mu = G * star.mass;
+  const small = bodies.filter(b => !b.moonOf && bodyTier(b) !== 'planet');
+  const info = [];
+  for (const b of small) {
+    const r = Math.hypot(b.x, b.y) || 1;
+    const v2 = b.vx * b.vx + b.vy * b.vy;
+    const E = v2 / 2 - mu / r;
+    if (E >= 0) continue;
+    info.push({ b, r, a: -mu / (2 * E) });
+  }
+  const w = dt * 60 * 0.016;
+  for (let i = 0; i < info.length; i++) {
+    for (let j = i + 1; j < info.length; j++) {
+      const A = info[i], B = info[j];
+      const m = (A.a + B.a) / 2;
+      if (Math.abs(A.a - B.a) > 0.22 * m) continue;
+      for (const o of [A, B]) {
+        const ux = o.b.x / o.r, uy = o.b.y / o.r;
+        const vr = o.b.vx * ux + o.b.vy * uy;
+        const pull = (m - o.r) * 0.010 - vr * 0.05;
+        o.b.vx += ux * pull * w;
+        o.b.vy += uy * pull * w;
+      }
+      const rvx = A.b.vx - B.b.vx, rvy = A.b.vy - B.b.vy;
+      const k = 0.025 * w;
+      A.b.vx -= rvx * k; A.b.vy -= rvy * k;
+      B.b.vx += rvx * k; B.b.vy += rvy * k;
+    }
+  }
+}
+
 /* ---------------- Física ---------------- */
 function applyGravity(o, p) {
   const dx = o.x - p.x, dy = o.y - p.y;
@@ -717,6 +751,9 @@ function update(dt) {
     }
   }
 
+  // Cohesión de asteroides con órbitas parecidas (formación de anillo)
+  asteroidCohesion(dt);
+
   // Sanidad: retira cuerpos con coordenadas o velocidades no finitas (evita cámara NaN y bloqueos)
   for (let i = bodies.length - 1; i >= 0; i--) {
     const b = bodies[i];
@@ -728,55 +765,9 @@ function update(dt) {
   if (selected && !bodies.includes(selected)) { selected = null; followTarget = null; }
 }
 
-/* ---------------- Fondo ---------------- */
-const SKY = [];
-(function initSky() {
-  const palette = [[255,255,255],[198,214,255],[255,228,188],[226,236,255]];
-  for (let i = 0; i < 320; i++) {
-    SKY.push({
-      x: (hash(i * 1.31) - 0.5) * 12000,
-      y: (hash(i * 2.77) - 0.5) * 12000,
-      r: 0.4 + hash(i * 4.91) * 1.6,
-      ph: hash(i * 6.13) * TAU,
-      sp: 0.4 + hash(i * 8.71) * 1.2,
-      c: palette[(hash(i * 9.97) * palette.length) | 0],
-      big: hash(i * 11.23) > 0.92
-    });
-  }
-})();
-
-function drawStarfield(t) {
-  ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.scale(cam.zoom * 0.35, cam.zoom * 0.35);
-  ctx.translate(-cam.x * 0.35, -cam.y * 0.35);
-  const nebulas = [
-    { x: -3200, y: -1800, r: 2800, c: '38,64,110' },
-    { x: 3600, y: 2200, r: 3200, c: '30,58,96' }
-  ];
-  for (const n of nebulas) {
-    const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r);
-    g.addColorStop(0, 'rgba(' + n.c + ',0.10)');
-    g.addColorStop(1, 'rgba(' + n.c + ',0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, TAU); ctx.fill();
-  }
-  for (const s of SKY) {
-    const tw = 0.45 + 0.35 * Math.sin(t * 0.001 * s.sp + s.ph);
-    const r = s.c[0], g = s.c[1], b = s.c[2];
-    if (s.big) {
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r * 3.2, 0, TAU);
-      ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.05 * tw) + ')';
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, TAU);
-    ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + Math.max(0.08, tw) + ')';
-    ctx.fill();
-  }
-  ctx.restore();
-}
+/* ---------------- Fondo ----------------
+   El fondo vive en fondo.js (drawBackground). Por el momento es un gris oscuro
+   con textura suave y sin estrellas; el antiguo cielo estrellado queda ahí guardado. */
 
 function drawStar() {
   const g = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, star.radius * 3.2);
@@ -1010,7 +1001,7 @@ function draw(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#05060f';
   ctx.fillRect(0, 0, W, H);
-  drawStarfield(t || 0);
+  drawBackground(t || 0);
   ctx.setTransform(cam.zoom, 0, 0, cam.zoom, W / 2 - cam.x * cam.zoom, H / 2 - cam.y * cam.zoom);
   drawStar();
   if (layers.boundary) {
@@ -1063,18 +1054,21 @@ function renderWindow() {
   if (key === 'info') {
     modalTitle.textContent = WINDOW_CONTENT.info.title;
     modalBody.innerHTML = WINDOW_CONTENT.info.body;
-  } else if (key === 'system') {
-    modalTitle.textContent = '🌌 Esquema del sistema';
-    buildSchematic(modalBody);
-  } else if (key === 'planets') {
-    modalTitle.textContent = '🪐 Cuerpos del sistema';
-    buildPlanetList(modalBody);
-  } else if (key === 'log') {
-    modalTitle.textContent = '📜 Registro del sistema';
-    buildLog(modalBody);
-  } else if (key === 'settings') {
-    modalTitle.textContent = '⚙️ Ajustes de simulación';
-    buildSettings(modalBody);
+  } else {
+    modalBody.innerHTML = '';
+    if (key === 'system') {
+      modalTitle.textContent = '🌌 Esquema del sistema';
+      buildSchematic(modalBody);
+    } else if (key === 'planets') {
+      modalTitle.textContent = '🪐 Cuerpos del sistema';
+      buildPlanetList(modalBody);
+    } else if (key === 'log') {
+      modalTitle.textContent = '📜 Registro del sistema';
+      buildLog(modalBody);
+    } else if (key === 'settings') {
+      modalTitle.textContent = '⚙️ Ajustes de simulación';
+      buildSettings(modalBody);
+    }
   }
 }
 
@@ -1240,7 +1234,11 @@ function buildSettings(container) {
   s3.innerHTML = '<h4>🌌 Física del espacio</h4>';
   makeSlider(s3, { label: 'Suavizado de singularidad', key: 'soft', min: 1, max: 100, step: 1, format: v => (+v).toFixed(0) + ' u' });
   makeSlider(s3, { label: 'Máx. cuerpos', key: 'maxBodies', min: 50, max: 500, step: 10, format: v => (+v).toFixed(0) });
-  makeSlider(s3, { label: 'Distancia de borrado', key: 'killDist', min: 500, max: 5000, step: 100, format: v => (+v).toFixed(0) + ' u' });
+  makeSlider(s3, { label: 'Límite del sistema (círculo rojo / destrucción)', key: 'killDist', min: 500, max: 5000, step: 100, format: v => (+v).toFixed(0) + ' ×escala' });
+  const nk = document.createElement('div');
+  nk.className = 'note';
+  nk.textContent = 'Es el radio del círculo rojo del lienzo: los cuerpos que lo cruzan se destruyen. Las órbitas que lo rebasan se dibujan en rojo.';
+  s3.append(nk);
   makeSlider(s3, { label: 'Factor de esfera de Hill', key: 'hillFactor', min: 1, max: 10, step: 0.5, format: v => (+v).toFixed(1) });
   container.append(s3);
 
@@ -1425,6 +1423,16 @@ function buildSchematic(container) {
   const baseY = 238;
   const starX = 66;
 
+  function metaIcons(g, x, y, b, starMass) {
+    // ◯ anillo = diámetro · ● punto = masa (sin texto: el tooltip muestra el valor exacto)
+    const mass = starMass !== undefined ? starMass : b.mass;
+    const radius = starMass !== undefined ? star.radius : b.radius;
+    const ring = svgEl('circle', { cx: x - 5, cy: y, r: Math.max(1.5, Math.min(4.5, radius * k * 0.45)), class: 'meta ring' });
+    ring.setAttribute('title', 'Diámetro ' + (2 * radius).toFixed(1) + ' px');
+    const dot = svgEl('circle', { cx: x + 5, cy: y, r: Math.max(1.6, Math.min(5, Math.sqrt(mass) * 0.9)), class: 'meta mass' });
+    dot.setAttribute('title', 'Masa ' + mass.toFixed(1) + ' u');
+    g.append(ring, dot);
+  }
   function node(x, y, r, b, label, opts = {}) {
     const g = svgEl('g', { class: 'node' + (b === selected ? ' sel' : '') });
     const c = svgEl('circle', { cx: x, cy: y, r: r });
@@ -1442,15 +1450,12 @@ function buildSchematic(container) {
       const t = svgEl('text', { x: x + r + 4, y: y + 3, class: 'lbl moon', 'text-anchor': 'start' });
       t.textContent = label;
       g.append(t);
+      metaIcons(g, x + r + 9, y + 12, b);
     } else {
-      const t = svgEl('text', { x: x, y: y + r + 13, class: opts.star ? 'lbl star' : 'lbl name', 'text-anchor': 'middle' });
+      const t = svgEl('text', { x: x, y: y + r + 12, class: opts.star ? 'lbl star' : 'lbl name', 'text-anchor': 'middle' });
       t.textContent = label;
       g.append(t);
-      if (opts.sub) {
-        const s = svgEl('text', { x: x, y: y + r + 24, class: 'lbl sub', 'text-anchor': 'middle' });
-        s.textContent = opts.sub;
-        g.append(s);
-      }
+      metaIcons(g, x, y + r + 23, b, opts.star ? star.mass : undefined);
     }
     if (b) g.addEventListener('click', () => focusBody(b));
     svg.append(g);
@@ -1459,15 +1464,14 @@ function buildSchematic(container) {
     svg.append(svgEl('line', { x1: x1, y1: y1, x2: x2, y2: y2, class: 'conn' }));
   }
 
-  node(starX, baseY, Math.max(7, star.radius * k), null, 'Estrella', { star: true, sub: 'Masa ' + star.mass.toFixed(0) + ' u' });
+  node(starX, baseY, Math.max(7, star.radius * k), null, 'Estrella', { star: true });
 
   const n = top.length;
   const firstX = 160, lastX = 940;
   top.forEach((b, i) => {
     const x = n === 1 ? 560 : firstX + (lastX - firstX) * i / (n - 1);
     const r = Math.max(3, b.radius * k);
-    const sub = 'Masa ' + b.mass.toFixed(1) + ' u · Radio ' + b.radius.toFixed(1) + ' px';
-    node(x, baseY, r, b, b.name, { sub: sub });
+    node(x, baseY, r, b, b.name, {});
     const children = bodies.filter(o => o.moonOf === b).sort((a, b2) => b2.mass - a.mass);
     let parentTop = baseY - r;
     let cy = parentTop - 18;
@@ -1492,7 +1496,7 @@ function buildSchematic(container) {
   wrap.append(svg);
   const cap = document.createElement('div');
   cap.className = 'sch-cap';
-  cap.textContent = 'Pulsa un planeta o luna para centrar la vista y seguirlo. Los círculos mantienen el tamaño relativo real; el espacio horizontal está comprimido y no refleja la distancia real entre cuerpos.';
+  cap.textContent = 'Pulsa un cuerpo para seguirlo en el mapa. Junto a cada cuerpo: ◯ anillo = diámetro y ● punto = masa (el tamaño del punto crece con la masa); pasa el ratón sobre ellos para ver el valor exacto. Espacio horizontal comprimido, no refleja la distancia real.';
   wrap.append(cap);
   container.append(wrap);
 }
