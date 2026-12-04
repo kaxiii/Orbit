@@ -173,8 +173,27 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
   box-shadow: 0 0 0 1px rgba(255,215,106,0.25) inset;
 }
 
+/* ================= Esquema del sistema ================= */
+.sch-wrap {
+  margin-bottom: 14px; padding: 10px 12px 8px;
+  border: 1px solid #2a3a66; border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(60,80,150,0.16), transparent 60%),
+    rgba(10,16,34,0.75);
+}
+.sch-title { font-size: 11px; color: #9fd8ff; font-weight: 700; letter-spacing: .3px; margin-bottom: 6px; }
+.sch-svg { width: 100%; height: auto; display: block; }
+.sch-svg .node { cursor: pointer; }
+.sch-svg .node:hover circle { stroke: #ffd76a; }
+.sch-svg .node.sel circle { stroke: #ffd76a; stroke-width: 2; }
+.sch-svg .conn { stroke: #4a5f96; stroke-width: 1; stroke-dasharray: 3 3; }
+.sch-svg .lbl { font-size: 9px; fill: #b9c4dd; }
+.sch-svg .lbl.star { fill: #ffd76a; font-weight: 700; font-size: 10px; }
+.sch-svg .lbl.moon { font-size: 8.5px; fill: #a9b8dd; }
+.sch-cap { font-size: 10.5px; color: #7d8db3; line-height: 1.55; margin-top: 4px; }
+
 /* ================= Lista de cuerpos ================= */
-.list-head { font-size: 10.5px; color: #7d8db3; text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin-bottom: 10px; }
+.list-head { font-size: 10.5px; color: #7d8db3; text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 10px 0; }
 .empty { padding: 18px; text-align: center; color: #7d8db3; font-size: 12px; }
 
 .brow {
