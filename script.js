@@ -100,6 +100,10 @@ function logEvent(type, title, detail) {
   if (systemLog.length > 400) systemLog.shift();
 }
 
+window.addEventListener('error', ev => {
+  try { logEvent('aviso', 'Error en la página registrado', String(ev.message || 'desconocido')); } catch (e) {}
+});
+
 /* ---------------- Notificaciones ---------------- */
 let lastNotify = 0;
 function notify(title, sub, icon) {
@@ -339,8 +343,20 @@ function moonDepth(b) {
 // Una luna deja de estar capturada y vuelve a la dinámica solar
 function detachMoon(m, p, reason) {
   m.moonOf = null;
+  m.bindCount = 0;
+  m._unstable = 0;
   logEvent('separación de luna', m.name + ' dejó de orbitar a ' + p.name, reason);
   notify(m.name + ' se separó de ' + p.name, reason, '🌬️');
+}
+
+// Recorrido seguro de la cadena de padres (evita ciclos infinitos)
+function chainHas(root, target) {
+  let c = root;
+  for (let k = 0; k < 8 && c; k++) {
+    if (c === target) return true;
+    c = c.moonOf;
+  }
+  return false;
 }
 
 // Parejas de cuerpos muy cerca (para subpasos adaptativos y fricción densa)
@@ -465,8 +481,11 @@ function update(dt) {
       const parent = a.mass >= b.mass ? a : b;
       const child = parent === a ? b : a;
       const d = Math.hypot(a.x - b.x, a.y - b.y);
+      // Un candidato ya provisionado como luna (bindCount alto) no se fusiona en el núcleo
+      // mientras espera los ticks de captura: evita que una luna estable desaparezca al formarse.
+      const provisional = (child.bindCount || 0) >= 3 && orbitsAround(parent, child);
       const collides = orbitsAround(parent, child)
-        ? d < CFG.moonFusion * parent.radius
+        ? (!provisional && d < CFG.moonFusion * parent.radius)
         : d < a.radius + b.radius;
       if (collides) {
         const m = mergeBodies(a, b);
@@ -519,9 +538,9 @@ function update(dt) {
 
   // Subpasos: base según velocidad de simulación; extra si hay cuerpos muy cerca
   let sub = Math.max(1, Math.round(timeScale));
-  if (CFG.adaptiveSteps) {
+  if (CFG.adaptiveSteps && bodies.length <= 160) {
     const close = countClosePairs();
-    sub = Math.min(CFG.maxSubsteps, sub + Math.min(4, Math.floor(close / 3)));
+    sub = Math.min(CFG.maxSubsteps, sub + Math.min(2, Math.floor(close / 6)));
   }
   const sdt = dt / sub;
 
@@ -584,6 +603,10 @@ function update(dt) {
   }
 
   if (bodies.length > CFG.maxBodies) bodies.length = CFG.maxBodies;
+  {
+    const aliveNow = new Set(bodies);
+    for (const b of bodies) if (b.moonOf && !aliveNow.has(b.moonOf)) b.moonOf = null;
+  }
 
   // Estabilidad de lunas: órbita relativa al padre dentro de su esfera de Hill
   for (const m of bodies) {
@@ -609,7 +632,7 @@ function update(dt) {
       }
     } else { m._unstable = 0; }
     let rvx = m.vx - (p.vx || 0), rvy = m.vy - (p.vy || 0);
-    const sub2 = 8, h = dt / sub2;
+    const sub2 = 5, h = dt / sub2;
     for (let s = 0; s < sub2; s++) {
       r = Math.hypot(dx, dy) || 1;
       const ux = dx / r, uy = dy / r;
@@ -617,20 +640,24 @@ function update(dt) {
       rvx -= ux * a * h; rvy -= uy * a * h;
       dx += rvx * h; dy += rvy * h;
       r = Math.hypot(dx, dy) || 1;
-      // Recorte de velocidad radial: frena la deriva de marea manteniendo la excentricidad
+      // Fricción radial suave: reduce deriva de marea sin teletransportar el cuerpo
       const vr = rvx * ux + rvy * uy;
-      rvx -= ux * vr * 0.05; rvy -= uy * vr * 0.05;
-      if (r > rMax * 0.8) {
-        const over = (r - rMax * 0.8) / (0.2 * rMax);
-        rvx -= ux * (vr * 0.15 + 1.4 * over);
-        rvy -= uy * (vr * 0.15 + 1.4 * over);
+      rvx -= ux * vr * 0.04; rvy -= uy * vr * 0.04;
+      // Límite exterior: frena la salida y acota la órbita sin empujones que inyecten energía
+      if (r > rMax * 0.85) {
+        const over = Math.min(1, (r - rMax * 0.85) / (0.15 * rMax));
+        rvx -= ux * (vr * 0.25 + 2.5 * over);
+        rvy -= uy * (vr * 0.25 + 2.5 * over);
       }
       if (r > rMax) {
-        const s2 = rMax / r; dx *= s2; dy *= s2;
-        rvx *= 0.7; rvy *= 0.7;
-        rvx -= ux * 2.0; rvy -= uy * 2.0;
+        const s2 = (rMax * 0.98) / r; dx *= s2; dy *= s2;
+        rvx *= 0.6; rvy *= 0.6;
       }
-      else if (r < rMin) { const s2 = rMin / r; dx *= s2; dy *= s2; }
+      // Límite interior: evita la caída al núcleo y frena la velocidad de aproximación
+      else if (r < rMin) {
+        const s2 = (rMin * 1.02) / r; dx *= s2; dy *= s2;
+        rvx *= 0.85; rvy *= 0.85;
+      }
     }
     m.x = (p.x || 0) + dx; m.y = (p.y || 0) + dy;
     m.vx = (p.vx || 0) + rvx; m.vy = (p.vy || 0) + rvy;
@@ -648,6 +675,9 @@ function update(dt) {
     const rH = parent ? hillRadius(parent) : 0;
     const depth = parent && parent.moonOf ? moonDepth(parent) + 1 : 1;
     const stable = !!(parent
+      && parent !== c
+      && parent.mass > c.mass * 0.5
+      && !chainHas(parent, c)
       && pd < CFG.captureRadius * rH
       && pd > 0.1 * rH
       && depth <= CFG.hierMaxDepth
@@ -656,6 +686,8 @@ function update(dt) {
       c.bindCount = (c.bindCount || 0) + 1;
       if (c.bindCount >= CFG.captureTicks && !c.moonOf) {
         c.moonOf = parent;
+        c.bindCount = 0;
+        c._unstable = 0;
         // Se conserva la velocidad natural de la captura: la órbita puede ser elíptica
         c.name = moonName();
         logEvent('captura de luna', parent.name + ' tiene una luna: ' + c.name,
@@ -667,6 +699,16 @@ function update(dt) {
       c.bindCount = 0;
     }
   }
+
+  // Sanidad: retira cuerpos con coordenadas o velocidades no finitas (evita cámara NaN y bloqueos)
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    const b = bodies[i];
+    if (![b.x, b.y, b.vx, b.vy].every(Number.isFinite)) {
+      logEvent('aviso', b.name + ' retirado por datos no válidos', 'coordenada o velocidad NaN/∞');
+      bodies.splice(i, 1);
+    }
+  }
+  if (selected && !bodies.includes(selected)) { selected = null; followTarget = null; }
 }
 
 /* ---------------- Fondo ---------------- */
@@ -872,7 +914,7 @@ function predictOrbit(x, y, vx, vy) {
   let px = x, py = y, pvx = vx, pvy = vy;
   const dt = 1 / 30;
   const r0 = Math.hypot(x - star.x, y - star.y) || 1;
-  const steps = Math.max(260, Math.min(4200, Math.round(600 * Math.pow(r0 / (280 * DIST_SCALE), 1.5))));
+  const steps = Math.max(260, Math.min(1800, Math.round(600 * Math.pow(r0 / (280 * DIST_SCALE), 1.5))));
   for (let i = 0; i < steps; i++) {
     let ax = 0, ay = 0;
     let dx = star.x - px, dy = star.y - py;
@@ -1639,16 +1681,24 @@ let listFrame = 0, logFrame = 0;
 function loop(t) {
   const dt = Math.min((t - last) / 1000, 0.033) * timeScale;
   last = t;
-  updateFlares(dt);
-  update(dt);
+  try {
+    updateFlares(dt);
+    update(dt);
+  } catch (err) {
+    console.error('Error de simulación:', err);
+    try { logEvent('aviso', 'Frame de simulación omitido', String(err && err.message || err)); } catch (e) {}
+  }
   if (followTarget && bodies.includes(followTarget)) {
     cam.x += (followTarget.x - cam.x) * 0.12;
     cam.y += (followTarget.y - cam.y) * 0.12;
   } else {
     followTarget = null;
   }
-  draw(t);
-  updateInfo();
+  // La cámara nunca puede quedar en NaN (haría la vista negra y parecería bloqueada)
+  if (!Number.isFinite(cam.x) || !Number.isFinite(cam.y)) { cam.x = 0; cam.y = 0; }
+  if (!Number.isFinite(cam.zoom) || cam.zoom <= 0) cam.zoom = 0.095;
+  try { draw(t); } catch (err) { console.error('Error de dibujo:', err); }
+  try { updateInfo(); } catch (err) { console.error('Error de ficha:', err); }
   if (currentWindowKey === 'planets' && (++listFrame % 30 === 0)) renderWindow();
   if (currentWindowKey === 'log' && (++logFrame % 30 === 0)) renderWindow();
   document.getElementById('bodyVal').textContent = bodies.length;
