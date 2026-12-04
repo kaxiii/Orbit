@@ -971,13 +971,14 @@ const dataWindow = document.getElementById('dataWindow');
 let currentWindowKey = null;
 
 const WINDOW_CONTENT = {
-  help: { title: '📖 Cómo jugar', body:
+  info: { title: 'ℹ️ Información del sistema', body:
+    '<b>📖 Cómo jugar</b><br>' +
     '<b>Dibujar:</b> con el botón Dibujar activo, mantén el clic izquierdo y arrastra: el punto es la posición y la flecha, la velocidad. Suelta para crear el cuerpo.<br>' +
     '<b>Tamaño:</b> gira la rueda del ratón para cambiar el tamaño del próximo cuerpo (se previsualiza con un círculo punteado).<br>' +
     '<b>Vista:</b> botón derecho + rueda = zoom alrededor del cursor; botón derecho arrastrando = desplazar la vista.<br>' +
     '<b>Seleccionar:</b> activa Seleccionar y pulsa un cuerpo para abrir su ficha de datos orbitales.<br>' +
-    '<b>Ajustes:</b> abre la ventana ⚙️ Ajustes para modificar fuerzas, alcances y física de la simulación.' },
-  sys: { title: '🌌 Resumen del sistema', body:
+    '<b>Espacio:</b> pausa / reanuda la simulación.<br><br>' +
+    '<b>🌌 Resumen del sistema</b><br>' +
     '<b>Gravedad:</b> F = G·m/d² entre todos los cuerpos; un cuerpo pequeño pero cercano atrae más que uno grande y lejano, de modo que puede formar lunas.<br>' +
     '<b>Colisiones:</b> al chocar, ambos cuerpos se fusionan y suman masa y momento. Un satélite que orbita a un planeta solo se fusiona si llega a su núcleo (el 50% de su radio).<br>' +
     '<b>Estrella:</b> absorbe cuerpos que chocan con ella y emite llamaradas; también emite pulsos aleatorios.<br>' +
@@ -988,9 +989,9 @@ const WINDOW_CONTENT = {
 function renderWindow() {
   const key = currentWindowKey;
   if (!key) return;
-  if (key === 'help' || key === 'sys') {
-    modalTitle.textContent = WINDOW_CONTENT[key].title;
-    modalBody.innerHTML = WINDOW_CONTENT[key].body;
+  if (key === 'info') {
+    modalTitle.textContent = WINDOW_CONTENT.info.title;
+    modalBody.innerHTML = WINDOW_CONTENT.info.body;
   } else if (key === 'planets') {
     modalTitle.textContent = '🪐 Cuerpos del sistema';
     buildPlanetList(modalBody);
@@ -1020,8 +1021,7 @@ function closeWindow() {
 }
 
 function updateWindowButtons() {
-  document.getElementById('btnHelp').classList.toggle('active', currentWindowKey === 'help');
-  document.getElementById('btnSys').classList.toggle('active', currentWindowKey === 'sys');
+  document.getElementById('btnHelp').classList.toggle('active', currentWindowKey === 'info');
   document.getElementById('btnList').classList.toggle('active', currentWindowKey === 'planets');
   document.getElementById('btnLog').classList.toggle('active', currentWindowKey === 'log');
   document.getElementById('btnSettings').classList.toggle('active', currentWindowKey === 'settings');
@@ -1280,11 +1280,9 @@ function makeBodyRow(b, depth) {
 
   row.append(thumb, info);
   row.addEventListener('click', () => {
-    setMode('select');
-    selected = b; followTarget = b; cam.x = b.x; cam.y = b.y;
+    focusBody(b);
     modalBody.querySelectorAll('.brow').forEach(el => el.classList.remove('sel'));
     row.classList.add('sel');
-    dataWindow.classList.add('open');
   });
   return row;
 }
@@ -1295,19 +1293,126 @@ function renderTree(container, body, depth) {
   for (const c of children) renderTree(container, c, depth + 1);
 }
 
+/* ---------------- Esquema visual del sistema ---------------- */
+function meanDistFromStar(b) {
+  const s = b.stat;
+  return (s && s.n > 1 && s.dAvg > 0) ? s.dAvg : Math.hypot(b.x - star.x, b.y - star.y);
+}
+
+function focusBody(b) {
+  setMode('select');
+  selected = b; followTarget = b; cam.x = b.x; cam.y = b.y;
+  dataWindow.classList.add('open');
+  modalBody.querySelectorAll('.brow').forEach(el => el.classList.remove('sel'));
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+function buildSchematic(container) {
+  const top = bodies.filter(b => !b.moonOf).sort((a, b) => meanDistFromStar(a) - meanDistFromStar(b));
+  const wrap = document.createElement('div');
+  wrap.className = 'sch-wrap';
+  const head = document.createElement('div');
+  head.className = 'sch-title';
+  head.textContent = 'Esquema del sistema · radios a escala real, distancias comprimidas';
+  wrap.append(head);
+
+  if (!top.length) {
+    const z = document.createElement('div');
+    z.className = 'empty';
+    z.textContent = 'Sin cuerpos todavía: usa el botón Dibujar para crear el primer planeta.';
+    wrap.append(z);
+    container.append(wrap);
+    return;
+  }
+
+  const svg = svgEl('svg', { viewBox: '0 0 580 282', class: 'sch-svg' });
+  const maxR = Math.max(star.radius, ...top.map(b => b.radius));
+  const k = 22 / maxR;
+  const baseY = 218;
+  const starX = 46;
+
+  function node(x, y, r, b, label, opts = {}) {
+    const g = svgEl('g', { class: 'node' + (b === selected ? ' sel' : '') });
+    const c = svgEl('circle', { cx: x, cy: y, r: r });
+    if (opts.star) {
+      c.setAttribute('fill', '#ffd76a');
+      c.setAttribute('stroke', '#ffb84d');
+      c.setAttribute('stroke-width', '1.5');
+    } else {
+      c.setAttribute('fill', b.pal.base);
+      c.setAttribute('stroke', b.pal.hi);
+      c.setAttribute('stroke-width', '1');
+    }
+    g.append(c);
+    const t = svgEl('text', opts.moon
+      ? { x: x + r + 4, y: y + 3, class: 'lbl moon', 'text-anchor': 'start' }
+      : { x: x, y: y + r + 11, class: opts.star ? 'lbl star' : 'lbl', 'text-anchor': 'middle' });
+    t.textContent = label;
+    g.append(t);
+    if (b) g.addEventListener('click', () => focusBody(b));
+    svg.append(g);
+  }
+  function connector(x1, y1, x2, y2) {
+    svg.append(svgEl('line', { x1: x1, y1: y1, x2: x2, y2: y2, class: 'conn' }));
+  }
+
+  node(starX, baseY, Math.max(6, star.radius * k), null, 'Estrella', { star: true });
+
+  const n = top.length;
+  const firstX = 132, lastX = 552;
+  top.forEach((b, i) => {
+    const x = n === 1 ? 330 : firstX + (lastX - firstX) * i / (n - 1);
+    const r = Math.max(3, b.radius * k);
+    node(x, baseY, r, b, b.name);
+    const children = bodies.filter(o => o.moonOf === b).sort((a, b2) => b2.mass - a.mass);
+    let parentTop = baseY - r;
+    let cy = parentTop - 16;
+    for (const c of children) {
+      const cr = Math.max(2.5, c.radius * k);
+      connector(x, parentTop, x, cy + cr);
+      node(x, cy, cr, c, c.name, { moon: true });
+      let childTop = cy - cr;
+      let gy = childTop - 13;
+      const gchildren = bodies.filter(o => o.moonOf === c).sort((a, b2) => b2.mass - a.mass);
+      for (const gc of gchildren) {
+        const gr = Math.max(2, gc.radius * k * 0.9);
+        connector(x, childTop, x, gy + gr);
+        node(x, gy, gr, gc, gc.name, { moon: true });
+        gy -= gr * 2 + 10;
+      }
+      cy -= cr * 2 + 15;
+      parentTop = cy + cr;
+    }
+  });
+
+  wrap.append(svg);
+  const cap = document.createElement('div');
+  cap.className = 'sch-cap';
+  cap.textContent = 'Pulsa un planeta o luna para centrar la vista y seguirlo. Los círculos mantienen el tamaño relativo real; el espacio horizontal está comprimido y no refleja la distancia real entre cuerpos.';
+  wrap.append(cap);
+  container.append(wrap);
+}
+
 function buildPlanetList(container) {
   const sc = container.scrollTop;
   container.innerHTML = '';
+  buildSchematic(container);
   const head = document.createElement('div');
   head.className = 'list-head';
-  head.textContent = 'Cuerpos (' + bodies.length + ') · mayor a menor';
+  head.textContent = 'Cuerpos (' + bodies.length + ') · ordenados por masa · pulsa para seguir en el mapa';
   container.append(head);
   const top = bodies.filter(b => !b.moonOf || !bodies.includes(b.moonOf))
                     .sort((a, b) => b.mass - a.mass);
   if (!top.length) {
     const z = document.createElement('div');
     z.className = 'empty';
-    z.textContent = 'Sin cuerpos: usa el botón Dibujar para crear uno.';
+    z.textContent = 'Sin cuerpos en órbita: usa el botón Dibujar para crear uno.';
     container.append(z);
   } else {
     for (const b of top) renderTree(container, b, 0);
@@ -1480,8 +1585,7 @@ document.getElementById('btnCreate').addEventListener('click', () => setMode('cr
 document.getElementById('btnSelect').addEventListener('click', () => setMode(mode === 'select' ? 'create' : 'select'));
 
 /* ---------------- Botones de ventanas ---------------- */
-document.getElementById('btnHelp').addEventListener('click', () => openWindow('help'));
-document.getElementById('btnSys').addEventListener('click', () => openWindow('sys'));
+document.getElementById('btnHelp').addEventListener('click', () => openWindow('info'));
 document.getElementById('btnList').addEventListener('click', () => openWindow('planets'));
 document.getElementById('btnLog').addEventListener('click', () => openWindow('log'));
 document.getElementById('btnSettings').addEventListener('click', () => openWindow('settings'));
