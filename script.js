@@ -217,6 +217,7 @@ canvas.addEventListener('mousedown', e => {
     if (best) { cam.x = best.x; cam.y = best.y; }
     return;
   }
+  if (mode === 'orbital') { createOrbital(); return; }
   dragging = true;
   ds.x = de.x = e.clientX; ds.y = de.y = e.clientY;
 });
@@ -313,6 +314,35 @@ function createPlanet() {
     tier.icon);
 }
 
+// Dibujo orbital: velocidad circular automática alrededor del cuerpo dominante más cercano
+function circularParent(x, y) {
+  let best = star, bestD = Infinity;
+  for (const b of bodies) {
+    if (b.moonOf || b.isStar) continue;
+    const d = Math.hypot(b.x - x, b.y - y);
+    const h = hillRadius(b);
+    if (d < h * 0.6 && d < bestD) { best = b; bestD = d; }
+  }
+  return best;
+}
+function createOrbital() {
+  const w = s2w(mx, my);
+  const parent = circularParent(w.x, w.y);
+  const dx = w.x - parent.x, dy = w.y - parent.y;
+  const r = Math.hypot(dx, dy) || 1;
+  const vc = Math.sqrt(G * parent.mass / r);
+  const tx = -dy / r, ty = dx / r;                 // tangente antihoraria
+  const vx = tx * vc + (parent.vx || 0);
+  const vy = ty * vc + (parent.vy || 0);
+  const p = makePlanet(w.x, w.y, vx, vy, massOf(newRadius));
+  bodies.push(p);
+  const tier = TIER[bodyTier(p)];
+  const around = parent.isStar ? 'la estrella' : 'el planeta ' + parent.name;
+  logEvent('creación orbital', p.name + ' en órbita circular alrededor de ' + around,
+    tier.label + ' · masa ' + p.mass.toFixed(1) + ' u · radio ' + p.radius.toFixed(1) + ' px · r ' + r.toFixed(0));
+  notify(p.name + ' en órbita circular', tier.label + ' · alrededor de ' + around, tier.icon);
+}
+
 /* ---------------- Colisiones ---------------- */
 function mergeBodies(a, b) {
   const m = a.mass + b.mass;
@@ -388,36 +418,111 @@ function countClosePairs() {
   return n;
 }
 
-// Anillo de asteroides: cuerpos pequeños con órbitas muy parecidas se acercan,
-// reducen diferencia radial y amortiguan velocidad relativa hasta compartir órbita y fusionarse
+// Anillo de asteroides: cuerpos pequeños con órbitas muy parecidas se circularizan,
+// comparten semieje y se reparten a lo largo del anillo (no chocan entre sí).
+const RING_BAND = 0.22;        // diferencia máxima de semieje para considerarse compañeros de anillo
+const RING_CONTACT = 0.5;       // solapamiento profundo (fracción de radios) que sí fusiona
+function starOrbitInfo(b) {
+  const r = Math.hypot(b.x, b.y) || 1;
+  const mu = G * star.mass;
+  const v2 = b.vx * b.vx + b.vy * b.vy;
+  const E = v2 / 2 - mu / r;
+  if (E >= 0) return null;
+  const a = -mu / (2 * E);
+  const h = Math.abs(b.x * b.vy - b.y * b.vx);
+  const e = Math.sqrt(Math.max(0, 1 + 2 * E * h * h / (mu * mu)));
+  const rp = a * (1 - e);
+  return { b, r, a, v2, E, h, e, rp };
+}
+function isSmallBody(b) {
+  return !b.moonOf && (bodyTier(b) === 'asteroid' || bodyTier(b) === 'dwarf');
+}
 function asteroidCohesion(dt) {
   const mu = G * star.mass;
-  const small = bodies.filter(b => !b.moonOf && bodyTier(b) !== 'planet');
   const info = [];
-  for (const b of small) {
-    const r = Math.hypot(b.x, b.y) || 1;
-    const v2 = b.vx * b.vx + b.vy * b.vy;
-    const E = v2 / 2 - mu / r;
-    if (E >= 0) continue;
-    info.push({ b, r, a: -mu / (2 * E) });
+  for (const b of bodies) {
+    if (!isSmallBody(b)) continue;
+    const o = starOrbitInfo(b);
+    if (o) info.push(o);
   }
   const w = dt * 60 * 0.016;
   for (let i = 0; i < info.length; i++) {
     for (let j = i + 1; j < info.length; j++) {
       const A = info[i], B = info[j];
       const m = (A.a + B.a) / 2;
-      if (Math.abs(A.a - B.a) > 0.22 * m) continue;
+      if (Math.abs(A.a - B.a) > RING_BAND * m) continue;
+      // 1) Circularizar hacia el semieje medio: velocidad tangente de una elipse con a=m,
+      //    y amortiguar la velocidad radial. Así los compañeros comparten órbita.
       for (const o of [A, B]) {
         const ux = o.b.x / o.r, uy = o.b.y / o.r;
+        const tx = -uy, ty = ux;                 // tangente antihoraria
+        const vtT = Math.sqrt(Math.max(1, mu * (2 / o.r - 1 / m)));
         const vr = o.b.vx * ux + o.b.vy * uy;
-        const pull = (m - o.r) * 0.010 - vr * 0.05;
-        o.b.vx += ux * pull * w;
-        o.b.vy += uy * pull * w;
+        const vt = o.b.vx * tx + o.b.vy * ty;
+        const dvt = (vtT - vt) * 0.05;
+        const dvr = -vr * 0.10;
+        o.b.vx += (tx * dvt + ux * dvr) * w;
+        o.b.vy += (ty * dvt + uy * dvr) * w;
       }
+      // 2) Amortiguar velocidad relativa entre compañeros
       const rvx = A.b.vx - B.b.vx, rvy = A.b.vy - B.b.vy;
-      const k = 0.025 * w;
+      const k = 0.030 * w;
       A.b.vx -= rvx * k; A.b.vy -= rvy * k;
       B.b.vx += rvx * k; B.b.vy += rvy * k;
+      // 3) Repartir a lo largo del arco: si van por el mismo ángulo y cerca, separarlos en tangente
+      const angA = Math.atan2(A.b.y, A.b.x), angB = Math.atan2(B.b.y, B.b.x);
+      let da = angB - angA;
+      if (da > Math.PI) da -= TAU; else if (da < -Math.PI) da += TAU;
+      const closeR = Math.hypot(A.b.x - B.b.x, A.b.y - B.b.y);
+      if (Math.abs(da) < 0.25 && closeR < 0.12 * m) {
+        const spread = 0.012 * w * (1 - Math.abs(da) / 0.25);
+        A.b.vx -= (-A.b.y / A.r) * spread; A.b.vy -= (A.b.x / A.r) * spread;
+        B.b.vx += (-B.b.y / B.r) * spread; B.b.vy += (B.b.x / B.r) * spread;
+      }
+    }
+  }
+  // Guardia de periapsis: si una pequeña órbita roza la estrella, se impulsa tangencialmente
+  // para levantarla y evitar caídas en espiral.
+  const SAFE_RP = 700;
+  for (const o of info) {
+    if (o.rp < SAFE_RP) {
+      const tx = -o.b.y / o.r, ty = o.b.x / o.r;
+      const boost = (SAFE_RP - o.rp) * 0.0022 * w;
+      o.b.vx += tx * boost; o.b.vy += ty * boost;
+    }
+  }
+}
+
+// Empuje entre compañeros de anillo: se reparten como si tuvieran un cuerpo blando,
+// comparable a la gravedad mutua para que no lleguen a solaparse y fusionarse.
+function applyRingPush(a, b, dt) {
+  const d = Math.hypot(a.x - b.x, a.y - b.y) || 0.001;
+  const contact = a.radius + b.radius;
+  const zone = 3.0 * contact;
+  if (d >= zone) return;
+  const nx = (a.x - b.x) / d, ny = (a.y - b.y) / d;
+  const f = (zone - d) / zone;
+  const mt = a.mass + b.mass;
+  const ta = b.mass / mt, tb = a.mass / mt;
+  // Repulsión radial algo mayor que la gravedad mutua para mantener el anillo suelto
+  const g = G * mt / Math.max(d * d, (contact * 0.8) * (contact * 0.8));
+  const push = g * dt * 1.35 * f;
+  a.vx += nx * push * ta; a.vy += ny * push * ta;
+  b.vx -= nx * push * tb; b.vy -= ny * push * tb;
+  // Frenar la velocidad de aproximación normal
+  const rvx = a.vx - b.vx, rvy = a.vy - b.vy;
+  const vrn = rvx * nx + rvy * ny;
+  if (vrn < 0) {
+    // Contacto: rebote casi elástico para que los pequeños no pierdan energía orbital
+    const bounce = d < contact ? 0.72 : 0;
+    const damp = 0.25 * f;
+    const jimp = -(1 + bounce) * vrn;
+    a.vx += nx * jimp * ta; a.vy += ny * jimp * ta;
+    b.vx -= nx * jimp * tb; b.vy -= ny * jimp * tb;
+    const vrn2 = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (vrn2 < 0) {
+      a.vx -= nx * vrn2 * damp * ta; a.vy -= ny * vrn2 * damp * ta;
+      b.vx += nx * vrn2 * damp * tb; b.vy += ny * vrn2 * damp * tb;
     }
   }
 }
@@ -535,9 +640,26 @@ function update(dt) {
       // Un candidato ya provisionado como luna (bindCount alto) no se fusiona en el núcleo
       // mientras espera los ticks de captura: evita que una luna estable desaparezca al formarse.
       const provisional = (child.bindCount || 0) >= 3 && orbitsAround(parent, child);
-      const collides = orbitsAround(parent, child)
-        ? (!provisional && d < CFG.moonFusion * parent.radius)
-        : d < a.radius + b.radius;
+      // Compañeros de anillo: dos pequeños ligados al sol con semiejes muy parecidos.
+      // No se fusionan por simple contacto; solo al solaparse en profundidad (evita choques
+      // que destruyen el anillo mientras comparten órbita).
+      let ringmate = false;
+      if (isSmallBody(a) && isSmallBody(b)) {
+        const oa = starOrbitInfo(a), ob = starOrbitInfo(b);
+        if (oa && ob && Math.abs(oa.a - ob.a) < RING_BAND * (oa.a + ob.a) / 2) ringmate = true;
+      }
+      // Cuerpos pequeños similares no se fusionan al chocar (rebote suave);
+      // solo un pequeño mucho mayor (≥3×) puede absorberlos como polvo/guijarros.
+      const smallPair = isSmallBody(a) && isSmallBody(b);
+      const ratio = smallPair ? Math.max(a.mass, b.mass) / Math.max(0.04, Math.min(a.mass, b.mass)) : 0;
+      const accrete = smallPair && ratio >= 3;
+      const collides = ringmate
+        ? (accrete && d < RING_CONTACT * (a.radius + b.radius))
+        : orbitsAround(parent, child)
+          ? (!provisional && d < CFG.moonFusion * parent.radius)
+          : smallPair
+            ? (accrete && d < a.radius + b.radius)
+            : d < a.radius + b.radius;
       if (collides) {
         const m = mergeBodies(a, b);
         kept.push(m);
@@ -555,6 +677,8 @@ function update(dt) {
           parent.mass.toFixed(1) + ' u + ' + child.mass.toFixed(1) + ' u → ' + m.mass.toFixed(1) + ' u',
           '💥');
         dead.add(i); dead.add(j); hit = true; break;
+      } else if (isSmallBody(a) && isSmallBody(b)) {
+        applyRingPush(a, b, dt);
       }
     }
     if (!hit) kept.push(a);
@@ -620,18 +744,19 @@ function update(dt) {
     }
   }
 
-  // Fricción suave en zonas densas: solo cuerpos no-luna con vecinos cerca
+  // Fricción suave en apilamientos físicos locales: cuerpos muy próximos entre sí
+  // (no simples vecinos de órbita, que forman el anillo y no deben frenarse)
   if (CFG.densityDrag > 0) {
-    const R = CFG.densityRadius * DIST_SCALE;
     for (const p of bodies) {
       if (p.moonOf) continue;
+      const R = Math.max(36, 5 * p.radius);
       let n = 0;
       for (const o of bodies) {
         if (o === p || o.moonOf) continue;
         if (Math.hypot(p.x - o.x, p.y - o.y) < R) n++;
       }
       if (n > 1) {
-        const k = Math.min(0.25, CFG.densityDrag * (n - 1) * sdt);
+        const k = Math.min(0.05, CFG.densityDrag * (n - 1) * sdt);
         p.vx *= 1 - k; p.vy *= 1 - k;
       }
     }
@@ -997,6 +1122,39 @@ function drawPreviewRing() {
   ctx.setLineDash([]);
 }
 
+function drawOrbitPreview() {
+  if (mode !== 'orbital') return;
+  const w = s2w(mx, my);
+  const parent = circularParent(w.x, w.y);
+  const r = Math.hypot(w.x - parent.x, w.y - parent.y) || 1;
+  // Círculo de la futura órbita circular
+  ctx.beginPath();
+  ctx.arc(parent.x, parent.y, r, 0, TAU);
+  ctx.setLineDash([6 / cam.zoom, 5 / cam.zoom]);
+  ctx.strokeStyle = 'rgba(150,230,255,0.35)';
+  ctx.lineWidth = 1.2 / cam.zoom;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Flecha de velocidad tangencial automática
+  const tx = -(w.y - parent.y) / r, ty = (w.x - parent.x) / r;
+  const vc = Math.sqrt(G * parent.mass / r);
+  const L = Math.max(14, vc * 0.22) / cam.zoom;
+  ctx.beginPath();
+  ctx.moveTo(w.x, w.y);
+  ctx.lineTo(w.x + tx * L, w.y + ty * L);
+  ctx.strokeStyle = 'rgba(150,230,255,0.85)';
+  ctx.lineWidth = 2 / cam.zoom;
+  ctx.stroke();
+  // Cuerpo fantasma con el tamaño de la rueda
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, newRadius / cam.zoom, 0, TAU);
+  ctx.fillStyle = 'rgba(120,220,255,0.14)'; ctx.fill();
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = 'rgba(120,220,255,0.7)';
+  ctx.lineWidth = 1.5 / cam.zoom; ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 function draw(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#05060f';
@@ -1018,6 +1176,7 @@ function draw(t) {
   for (const b of bodies) drawPlanet(b);
   drawSelection();
   drawDragArrow();
+  drawOrbitPreview();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawPreviewRing();
 }
@@ -1036,7 +1195,9 @@ const WINDOW_CONTENT = {
   info: { title: 'ℹ️ Información del sistema', body:
     '<b>📖 Cómo jugar</b><br>' +
     '<b>Dibujar:</b> con el botón Dibujar activo, mantén el clic izquierdo y arrastra: el punto es la posición y la flecha, la velocidad. Suelta para crear el cuerpo.<br>' +
+    '<b>Órbita:</b> con la herramienta Órbita activa, pulsa cualquier punto: el cuerpo se crea con velocidad circular automática alrededor de la estrella (o del planeta más cercano si estás en su zona de influencia).<br>' +
     '<b>Tamaño:</b> gira la rueda del ratón para cambiar el tamaño del próximo cuerpo (se previsualiza con un círculo punteado).<br>' +
+    '<b>Anillos:</b> los asteroides y planetas enano con órbitas parecidas se circularizan y se reparten a lo largo del anillo; solo se fusionan si se solapan en profundidad.<br>' +
     '<b>Vista:</b> botón derecho + rueda = zoom alrededor del cursor; botón derecho arrastrando = desplazar la vista.<br>' +
     '<b>Seleccionar:</b> activa Seleccionar y pulsa un cuerpo para abrir su ficha de datos orbitales.<br>' +
     '<b>Espacio:</b> pausa / reanuda la simulación.<br><br>' +
@@ -1679,11 +1840,13 @@ bindLayer('lyBoundary', 'boundary');
 function setMode(m) {
   mode = m;
   document.getElementById('btnCreate').classList.toggle('active', m === 'create');
+  document.getElementById('btnOrbit').classList.toggle('active', m === 'orbital');
   document.getElementById('btnSelect').classList.toggle('active', m === 'select');
   canvas.style.cursor = m === 'select' ? 'crosshair' : 'default';
   if (m !== 'select') { selected = null; dataWindow.classList.remove('open'); }
 }
 document.getElementById('btnCreate').addEventListener('click', () => setMode('create'));
+document.getElementById('btnOrbit').addEventListener('click', () => setMode('orbital'));
 document.getElementById('btnSelect').addEventListener('click', () => setMode(mode === 'select' ? 'create' : 'select'));
 
 /* ---------------- Botones de ventanas ---------------- */
