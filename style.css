@@ -193,6 +193,9 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
 .sch-svg .lbl.name { font-size: 10px; fill: #e8eeff; font-weight: 600; }
 .sch-svg .lbl.sub { font-size: 8.5px; fill: #8fa0c4; }
 .sch-svg .lbl.moon { font-size: 8.5px; fill: #a9b8dd; }
+.sch-svg .meta.ring { fill: none; stroke: #9fd8ff; stroke-width: 0.8; opacity: 0.9; }
+.sch-svg .meta.mass { fill: #ffd76a; opacity: 0.85; }
+.sch-svg g.node:hover .meta.mass { opacity: 1; }
 .sch-cap { font-size: 10.5px; color: #7d8db3; line-height: 1.55; margin-top: 4px; }
 
 /* ================= Lista de cuerpos ================= */
