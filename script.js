@@ -7,6 +7,7 @@ window.addEventListener('resize', resize);
 resize();
 
 const TAU = Math.PI * 2;
+const PHYSICS_DT = 1 / 60;
 
 /* =========================================================
    CONFIGURACIÓN AJUSTABLE
@@ -415,12 +416,12 @@ function chainHas(root, target) {
 }
 
 // Parejas de cuerpos muy cerca (para subpasos adaptativos y fricción densa)
-function countClosePairs() {
+function countClosePairs(group = bodies) {
   const R = CFG.densityRadius * DIST_SCALE;
   let n = 0;
-  for (let i = 0; i < bodies.length; i++) {
-    for (let j = i + 1; j < bodies.length; j++) {
-      if (Math.hypot(bodies[i].x - bodies[j].x, bodies[i].y - bodies[j].y) < R) n++;
+  for (let i = 0; i < group.length; i++) {
+    for (let j = i + 1; j < group.length; j++) {
+      if (Math.hypot(group[i].x - group[j].x, group[i].y - group[j].y) < R) n++;
     }
   }
   return n;
@@ -619,6 +620,50 @@ function drawFlare(f) {
   }
 }
 
+function integrateGravity(group, dt) {
+  function computeAccels() {
+    for (const p of group) { p.ax = 0; p.ay = 0; }
+    for (const p of group) {
+      for (const o of group) if (o !== p) applyGravity(o, p);
+      applyGravity(star, p);
+    }
+  }
+
+  // Subpasos independientes de la velocidad de reproducción.
+  let sub = 1;
+  if (CFG.adaptiveSteps && group.length <= 160) {
+    const close = countClosePairs(group);
+    sub = Math.min(CFG.maxSubsteps, sub + Math.min(2, Math.floor(close / 6)));
+  }
+  const sdt = dt / sub;
+
+  if (CFG.integrator === 'verlet') {
+    // Velocity Verlet: conserva energía, las órbitas no se encogen ni derivan
+    for (let s = 0; s < sub; s++) {
+      computeAccels();
+      for (const p of group) {
+        p.x += p.vx * sdt + 0.5 * p.ax * sdt * sdt;
+        p.y += p.vy * sdt + 0.5 * p.ay * sdt * sdt;
+      }
+      for (const p of group) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
+      computeAccels();
+      for (const p of group) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
+    }
+  } else {
+    // Euler semi-implícito clásico
+    for (let s = 0; s < sub; s++) {
+      computeAccels();
+      for (const p of group) {
+        p.vx += p.ax * sdt;
+        p.vy += p.ay * sdt;
+        p.x += p.vx * sdt;
+        p.y += p.vy * sdt;
+      }
+    }
+  }
+
+}
+
 function update(dt) {
   if (paused) return;
 
@@ -710,47 +755,7 @@ function update(dt) {
     for (const b of bodies) flareInfluence(b, 1);
   }
 
-  // Aceleraciones gravitatorias (gravedad mutua + estrella)
-  function computeAccels() {
-    for (const p of bodies) { p.ax = 0; p.ay = 0; }
-    for (const p of bodies) {
-      for (const o of bodies) if (o !== p) applyGravity(o, p);
-      applyGravity(star, p);
-    }
-  }
-
-  // Subpasos: base según velocidad de simulación; extra si hay cuerpos muy cerca
-  let sub = Math.max(1, Math.round(timeScale));
-  if (CFG.adaptiveSteps && bodies.length <= 160) {
-    const close = countClosePairs();
-    sub = Math.min(CFG.maxSubsteps, sub + Math.min(2, Math.floor(close / 6)));
-  }
-  const sdt = dt / sub;
-
-  if (CFG.integrator === 'verlet') {
-    // Velocity Verlet: conserva energía, las órbitas no se encogen ni derivan
-    for (let s = 0; s < sub; s++) {
-      computeAccels();
-      for (const p of bodies) {
-        p.x += p.vx * sdt + 0.5 * p.ax * sdt * sdt;
-        p.y += p.vy * sdt + 0.5 * p.ay * sdt * sdt;
-      }
-      for (const p of bodies) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
-      computeAccels();
-      for (const p of bodies) { p.vx += 0.5 * p.ax * sdt; p.vy += 0.5 * p.ay * sdt; }
-    }
-  } else {
-    // Euler semi-implícito clásico
-    for (let s = 0; s < sub; s++) {
-      computeAccels();
-      for (const p of bodies) {
-        p.vx += p.ax * sdt;
-        p.vy += p.ay * sdt;
-        p.x += p.vx * sdt;
-        p.y += p.vy * sdt;
-      }
-    }
-  }
+  integrateGravity(bodies, dt);
 
   // Fricción suave en apilamientos físicos locales: cuerpos muy próximos entre sí
   // (no simples vecinos de órbita, que forman el anillo y no deben frenarse)
@@ -764,13 +769,13 @@ function update(dt) {
         if (Math.hypot(p.x - o.x, p.y - o.y) < R) n++;
       }
       if (n > 1) {
-        const k = Math.min(0.05, CFG.densityDrag * (n - 1) * sdt);
+        const k = Math.min(0.05, CFG.densityDrag * (n - 1) * dt);
         p.vx *= 1 - k; p.vy *= 1 - k;
       }
     }
   }
   for (const p of bodies) {
-    p.rot += p.rotV;
+    p.rot += p.rotV * dt * 60;
     trackStat(p);
     trackRevolutions(p);
   }
@@ -807,7 +812,7 @@ function update(dt) {
     const rMax = CFG.hillOuter * rH;            // límite exterior de la Hill
     let dx = m.x - p.x, dy = m.y - p.y;
     let r = Math.hypot(dx, dy) || 1;
-    // Cuenta frames fuera de la Hill: solo se libera si la inestabilidad es persistente
+    // Cuenta pasos físicos fuera de la Hill: solo se libera si la inestabilidad es persistente
     if (r > rMax * 2.0) {
       m._unstable = (m._unstable || 0) + 1;
       if (m._unstable >= 40) {
@@ -815,36 +820,21 @@ function update(dt) {
         continue;
       }
     } else { m._unstable = 0; }
-    let rvx = m.vx - (p.vx || 0), rvy = m.vy - (p.vy || 0);
-    const sub2 = 5, h = dt / sub2;
-    for (let s = 0; s < sub2; s++) {
-      r = Math.hypot(dx, dy) || 1;
-      const ux = dx / r, uy = dy / r;
-      const a = G * p.mass / (r * r);
-      rvx -= ux * a * h; rvy -= uy * a * h;
-      dx += rvx * h; dy += rvy * h;
-      r = Math.hypot(dx, dy) || 1;
-      // Fricción radial suave: reduce deriva de marea sin teletransportar el cuerpo
-      const vr = rvx * ux + rvy * uy;
-      rvx -= ux * vr * 0.04; rvy -= uy * vr * 0.04;
-      // Límite exterior: frena la salida y acota la órbita sin empujones que inyecten energía
-      if (r > rMax * 0.85) {
-        const over = Math.min(1, (r - rMax * 0.85) / (0.15 * rMax));
-        rvx -= ux * (vr * 0.25 + 2.5 * over);
-        rvy -= uy * (vr * 0.25 + 2.5 * over);
-      }
-      if (r > rMax) {
-        const s2 = (rMax * 0.98) / r; dx *= s2; dy *= s2;
-        rvx *= 0.6; rvy *= 0.6;
-      }
-      // Límite interior: evita la caída al núcleo y frena la velocidad de aproximación
-      else if (r < rMin) {
-        const s2 = (rMin * 1.02) / r; dx *= s2; dy *= s2;
-        rvx *= 0.85; rvy *= 0.85;
-      }
+    // La gravedad ya avanzó el tiempo: aquí solo se corrige la velocidad relativa.
+    // Sin recolocar la luna ni impedir artificialmente su escape.
+    if (r > rMax * 2 || rMax <= rMin) continue;
+    const ux = dx / r, uy = dy / r;
+    const vr = (m.vx - p.vx) * ux + (m.vy - p.vy) * uy;
+    const damp = 1 - Math.pow(0.96, dt * 60);
+    let correction = -vr * damp;
+    if (r > rMax * 0.85 && vr > 0) {
+      correction -= vr * (1 - Math.exp(-4 * dt));
     }
-    m.x = (p.x || 0) + dx; m.y = (p.y || 0) + dy;
-    m.vx = (p.vx || 0) + rvx; m.vy = (p.vy || 0) + rvy;
+    if (r < rMin && vr < 0) {
+      correction -= vr * (1 - Math.exp(-8 * dt));
+    }
+    m.vx += ux * correction;
+    m.vy += uy * correction;
   }
 
   // Captura de lunas: solo cuerpos estables (ligados, en zona segura, poca excentricidad)
@@ -1061,32 +1051,31 @@ function drawSelection() {
   ctx.restore();
 }
 
+// Predicción gravitatoria sobre una copia: no altera la partida.
+// No anticipa fusiones, llamaradas aleatorias ni ayudas no gravitatorias.
+let predictionCache = null;
 function predictOrbit(x, y, vx, vy) {
+  const key = [x, y, vx, vy, newRadius, CFG.integrator, CFG.soft,
+    CFG.adaptiveSteps, CFG.maxSubsteps, G, KILL_DIST, star.mass].join('|');
+  const now = performance.now();
+  if (predictionCache && predictionCache.key === key && now - predictionCache.time < 250)
+    return predictionCache.pts;
+  const group = bodies.map(b => ({x:b.x, y:b.y, vx:b.vx, vy:b.vy, mass:b.mass, radius:b.radius}));
+  const probe = {x, y, vx, vy, mass:massOf(newRadius), radius:radiusOf(massOf(newRadius))};
+  group.push(probe);
   const pts = [];
-  let px = x, py = y, pvx = vx, pvy = vy;
-  const dt = 1 / 30;
   const r0 = Math.hypot(x - star.x, y - star.y) || 1;
-  const steps = Math.max(260, Math.min(1800, Math.round(600 * Math.pow(r0 / (280 * DIST_SCALE), 1.5))));
-  for (let i = 0; i < steps; i++) {
-    let ax = 0, ay = 0;
-    let dx = star.x - px, dy = star.y - py;
-    let d = Math.hypot(dx, dy) || 0.001;
-    let sd = Math.max(d, CFG.soft);
-    let a = G * star.mass / (sd * sd);
-    ax += a * dx / sd; ay += a * dy / sd;
-    for (const b of bodies) {
-      dx = b.x - px; dy = b.y - py;
-      d = Math.hypot(dx, dy) || 0.001;
-      sd = Math.max(d, CFG.soft);
-      a = G * b.mass / (sd * sd);
-      ax += a * dx / sd; ay += a * dy / sd;
-    }
-    pvx += ax * dt; pvy += ay * dt;
-    px += pvx * dt; py += pvy * dt;
-    pts.push({ x: px, y: py });
-    if (Math.hypot(px - star.x, py - star.y) < star.radius + 3) break;
-    if (Math.hypot(px - star.x, py - star.y) > KILL_DIST) break;
+  const steps = 2 * Math.max(260, Math.min(1800, Math.round(600 * Math.pow(r0 / (280 * DIST_SCALE), 1.5))));
+  // Presupuesto de cálculo: en sistemas densos se acorta el horizonte, no el paso físico.
+  const limit = Math.min(steps, Math.max(1, Math.floor(400000 / (group.length * group.length * (CFG.adaptiveSteps ? 3 : 1)))));
+  for (let i = 0; i < limit; i++) {
+    integrateGravity(group, PHYSICS_DT);
+    if (!Number.isFinite(probe.x) || !Number.isFinite(probe.y)) break;
+    pts.push({x:probe.x, y:probe.y});
+    const d = Math.hypot(probe.x - star.x, probe.y - star.y);
+    if (d < star.radius + probe.radius || d > KILL_DIST) break;
   }
+  predictionCache = {key, time:now, pts};
   return pts;
 }
 
@@ -1095,7 +1084,7 @@ function drawDragArrow() {
   const s = s2w(ds.x, ds.y), e = s2w(de.x, de.y);
   const r = newRadius / cam.zoom;
   const pvx = (e.x - s.x) * SPEED_SCALE, pvy = (e.y - s.y) * SPEED_SCALE;
-  const pts = predictOrbit(s.x, s.y, pvx, pvy);
+  const pts = layers.predict ? predictOrbit(s.x, s.y, pvx, pvy) : [];
   if (layers.predict && pts.length > 1) {
     ctx.beginPath();
     ctx.moveTo(s.x, s.y);
@@ -1455,7 +1444,8 @@ function buildSettings(container) {
     CFG.distScale = pendingDistScale;
     recomputeDerived();
     saveCFG();
-    bodies = []; selected = null; followTarget = null;
+    accumulator = 0; predictionCache = null;
+  bodies = []; selected = null; followTarget = null;
     dataWindow.classList.remove('open');
     seedDemo();
     logEvent('ajustes', 'Escala espacial cambiada', old + '× → ' + CFG.distScale + '× · simulación reiniciada');
@@ -1875,6 +1865,8 @@ document.getElementById('btnSettings').addEventListener('click', () => openWindo
 /* ---------------- Pausa, velocidad, reset ---------------- */
 function togglePause() {
   paused = !paused;
+  accumulator = 0;
+  last = performance.now();
   document.getElementById('btnPause').textContent = paused ? '▶ Reanudar' : '⏸ Pausa';
 }
 document.getElementById('btnPause').addEventListener('click', togglePause);
@@ -1897,6 +1889,7 @@ window.addEventListener('keydown', e => {
 });
 
 document.getElementById('btnReset').addEventListener('click', () => {
+  accumulator = 0; predictionCache = null;
   bodies = []; paused = false; selected = null; followTarget = null;
   asteroidSeq = 0; usedNames.clear(); usedMoon.clear();
   logEvent('reinicio', 'Simulación reiniciada', 'cuerpos borrados y planeta de demostración recreado');
@@ -1905,6 +1898,7 @@ document.getElementById('btnReset').addEventListener('click', () => {
   seedDemo();
 });
 document.getElementById('btnClear').addEventListener('click', () => {
+  accumulator = 0; predictionCache = null;
   bodies = []; selected = null; followTarget = null;
   dataWindow.classList.remove('open');
 });
@@ -1921,20 +1915,29 @@ function seedDemo() {
 
 /* ---------------- Bucle principal ---------------- */
 let last = performance.now();
+let accumulator = 0;
 let listFrame = 0, logFrame = 0;
 function loop(t) {
-  const dt = Math.min((t - last) / 1000, 0.033) * timeScale;
+  const elapsed = Math.max(0, Math.min((t - last) / 1000, 0.25));
   last = t;
   try {
-    updateFlares(dt);
-    update(dt);
+    if (paused) accumulator = 0;
+    else {
+      accumulator = Math.min(accumulator + elapsed * timeScale, 16 * PHYSICS_DT);
+      while (accumulator + 1e-10 >= PHYSICS_DT) {
+        accumulator -= PHYSICS_DT;
+        updateFlares(PHYSICS_DT);
+        update(PHYSICS_DT);
+      }
+    }
   } catch (err) {
     console.error('Error de simulación:', err);
     try { logEvent('aviso', 'Frame de simulación omitido', String(err && err.message || err)); } catch (e) {}
   }
   if (followTarget && bodies.includes(followTarget)) {
-    cam.x += (followTarget.x - cam.x) * 0.12;
-    cam.y += (followTarget.y - cam.y) * 0.12;
+    const blend = 1 - Math.pow(0.88, elapsed * 60);
+    cam.x += (followTarget.x - cam.x) * blend;
+    cam.y += (followTarget.y - cam.y) * blend;
   } else {
     followTarget = null;
   }
