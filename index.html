@@ -7,7 +7,17 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='6' fill='%23ffd76a'/></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="title-screen">
+<section id="titleScreen" class="title-screen-content">
+  <div class="title-kicker">SIMULADOR GRAVITATORIO</div>
+  <h1>Órbitas</h1><p>Construye tu propio sistema planetario</p>
+  <button id="normalGame" class="mode-card"><svg viewBox="0 0 160 110" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="80" cy="55" rx="68" ry="28" transform="rotate(-25 80 55)"/><ellipse cx="80" cy="55" rx="42" ry="20" transform="rotate(35 80 55)"/></g><circle cx="80" cy="55" r="13" fill="#ffd76a"/><circle cx="132" cy="24" r="7" fill="#9fd8ff"/><circle cx="47" cy="34" r="5" fill="#cdd6ea"/></svg><strong>Juego normal</strong><span>Crear un sistema planetario</span></button>
+  <button id="titleLoad" class="ghost menu-small">Cargar partida</button>
+  <p id="titleStatus" role="status"></p>
+</section>
+<div id="pauseMenu" class="pause-overlay" hidden><section class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pauseTitle"><h2 id="pauseTitle">Partida en pausa</h2><button id="resumeGame">Continuar</button><button id="saveGame" class="ghost">Guardar partida</button><button id="loadGame" class="ghost">Cargar partida</button><button id="returnTitle" class="ghost">Volver al menú principal</button><p id="pauseStatus" role="status"></p><small>ESC · Continuar</small></section></div>
+<input id="saveFileInput" type="file" accept=".json,application/json" hidden>
+
 
 <div class="panel left">
   <h1><span class="emoji">🪐</span> Órbitas</h1>
@@ -132,5 +142,6 @@
 <script src="nombres.js"></script>
 <script src="fondo.js"></script>
 <script src="script.js"></script>
+<script src="menu.js"></script>
 </body>
 </html>

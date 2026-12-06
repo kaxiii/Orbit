@@ -303,3 +303,23 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
   display: flex; gap: 8px; justify-content: space-between;
   margin-top: 16px; padding-top: 14px; border-top: 1px solid #22305a;
 }
+/* Menú principal y pausa */
+[hidden] { display: none !important; }
+.title-screen .panel, .title-screen .speedbar, .title-screen .window, .title-screen #toastWrap { display:none !important; }
+.title-screen-content { display:none; position:fixed; inset:0; z-index:70; overflow:auto; align-items:center; justify-content:center; flex-direction:column; gap:18px; padding:24px; text-align:center; background:radial-gradient(ellipse at 50% 40%,rgba(27,39,68,.65),rgba(7,10,19,.88)); }
+.title-screen .title-screen-content { display:flex; }
+.title-kicker { color:#9fd8ff; font-size:11px; letter-spacing:4px; }
+.title-screen-content h1 { font-size:clamp(48px,10vw,90px); line-height:1; color:#ffd76a; letter-spacing:3px; }
+.title-screen-content p { color:#aab8d2; font-size:14px; }
+.mode-card { width:min(340px,90vw); padding:22px; display:flex; flex-direction:column; align-items:center; gap:10px; border:1px solid #b38b42; border-radius:16px; background:linear-gradient(145deg,#263550,#121a2d); color:#ffd76a; box-shadow:0 12px 40px #0006; }
+.mode-card:hover { background:#344563; border-color:#ffd76a; }
+.mode-card svg { width:150px; height:100px; }
+.mode-card strong { font-size:23px; }
+.mode-card span { font-size:12px; color:#b9c4dd; }
+.menu-small { width:min(220px,80vw); padding:12px; }
+.pause-overlay { position:fixed; inset:0; z-index:80; display:grid; place-items:center; background:#02040ba8; backdrop-filter:blur(4px); padding:18px; }
+.pause-card { width:min(360px,100%); max-height:90vh; overflow:auto; padding:26px; display:flex; flex-direction:column; gap:12px; background:linear-gradient(#171f36,#0b1020); border:1px solid #455779; border-radius:16px; box-shadow:0 20px 70px #0009; text-align:center; }
+.pause-card h2 { color:#ffd76a; font-size:21px; margin-bottom:8px; }
+.pause-card button { padding:12px; font-size:14px; }
+.pause-card small { color:#8394b4; }
+#pauseStatus,#titleStatus { font-size:12px; color:#9fd8ff; max-width:360px; overflow-wrap:anywhere; }
