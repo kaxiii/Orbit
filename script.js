@@ -95,7 +95,7 @@ let selected = null;
 const TYPE_ICON = {
   'creación': '✨', 'aviso': '🔔', 'fusión': '💥', 'impacto solar': '🔥',
   'pulso planetario': '💫', 'captura de luna': '🌙', 'separación de luna': '🌬️', 'escape': '🚀',
-  'reinicio': '↺', 'inicio': '🪐', 'ajustes': '⚙️'
+  'nombramiento': '🌟', 'reinicio': '↺', 'inicio': '🪐', 'ajustes': '⚙️'
 };
 const systemLog = [];
 function logEvent(type, title, detail) {
@@ -170,13 +170,21 @@ const TIER = {
 /* ---------------- Nombres ---------------- */
 let asteroidSeq = 0;
 const usedNames = new Set();
-function assignName(mass, radius) {
-  if (radius < CFG.dwarfMin) { asteroidSeq++; return 'Asteroide ' + asteroidSeq; }
+function properName() {
   let name, guard = 0;
   do { name = PLANET_NAMES[(Math.random() * PLANET_NAMES.length) | 0]; guard++; }
   while (usedNames.has(name) && guard < 40);
   usedNames.add(name);
   return name;
+}
+function assignName(mass, radius) {
+  if (radius < CFG.dwarfMin) { asteroidSeq++; return 'Asteroide ' + asteroidSeq; }
+  return properName();
+}
+// Abreviatura para el esquema visual: Asteroide 7 → Ast. 7
+function shortName(b) {
+  const m = /^Asteroide\s+(\d+)$/.exec(b.name);
+  return m ? 'Ast. ' + m[1] : b.name;
 }
 const usedMoon = new Set();
 function moonName() {
@@ -866,10 +874,18 @@ function update(dt) {
         c._unstable = 0;
         // Se conserva la velocidad natural de la captura: la órbita puede ser elíptica
         c.name = moonName();
+        // Un asteroide que consigue una luna recibe nombre propio (deja de ser "Asteroide N")
+        let renamed = false;
+        if (/^Asteroide\s+\d+$/.test(parent.name)) {
+          parent.name = properName();
+          renamed = true;
+          logEvent('nombramiento', parent.name + ' obtuvo nombre propio al capturar una luna',
+            'antes era un asteroide sin nombre · ahora con satélite estable');
+        }
         logEvent('captura de luna', parent.name + ' tiene una luna: ' + c.name,
           'Satélite estable · masa ' + c.mass.toFixed(1) + ' u · excentricidad ' + relativeEcc(c, parent).toFixed(2));
         notify(parent.name + ' capturó una luna: ' + c.name,
-          'Satélite · masa ' + c.mass.toFixed(1) + ' u · orbita a ' + parent.name, '🌙');
+          (renamed ? 'Nuevo nombre propio · ' : '') + 'Satélite · masa ' + c.mass.toFixed(1) + ' u · orbita a ' + parent.name, '🌙');
       }
     } else {
       c.bindCount = 0;
@@ -1632,7 +1648,7 @@ function buildSchematic(container) {
   top.forEach((b, i) => {
     const x = n === 1 ? 560 : firstX + (lastX - firstX) * i / (n - 1);
     const r = Math.max(3, b.radius * k);
-    node(x, baseY, r, b, b.name, {});
+    node(x, baseY, r, b, shortName(b), {});
     const children = bodies.filter(o => o.moonOf === b).sort((a, b2) => b2.mass - a.mass);
     let parentTop = baseY - r;
     let cy = parentTop - 18;
@@ -1874,6 +1890,10 @@ document.getElementById('btnSpeed4').addEventListener('click', () => setSpeed(4)
 
 window.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+  if (e.code === 'Escape') {
+    if (currentWindowKey) closeWindow();
+    dataWindow.classList.remove('open');
+  }
 });
 
 document.getElementById('btnReset').addEventListener('click', () => {
@@ -1924,6 +1944,7 @@ function loop(t) {
   try { draw(t); } catch (err) { console.error('Error de dibujo:', err); }
   try { updateInfo(); } catch (err) { console.error('Error de ficha:', err); }
   if (currentWindowKey === 'planets' && (++listFrame % 30 === 0)) renderWindow();
+  if (currentWindowKey === 'system' && (++listFrame % 20 === 0)) renderWindow();
   if (currentWindowKey === 'log' && (++logFrame % 30 === 0)) renderWindow();
   document.getElementById('bodyVal').textContent = bodies.length;
   requestAnimationFrame(loop);
