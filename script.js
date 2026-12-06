@@ -1915,7 +1915,10 @@ function loop(t) {
   const elapsed = Math.max(0, Math.min((t - last) / 1000, 0.25));
   last = t;
   try {
+
     if (paused || document.body.classList.contains('title-screen') || !document.getElementById('pauseMenu').hidden) accumulator = 0;
+
+
     else {
       accumulator = Math.min(accumulator + elapsed * timeScale, 16 * PHYSICS_DT);
       while (accumulator + 1e-10 >= PHYSICS_DT) {
