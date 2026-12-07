@@ -3,15 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Simulador de Órbitas Gravitatorias</title>
+<title>Orbit WorldBox</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='6' fill='%23ffd76a'/></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="title-screen">
 <section id="titleScreen" class="title-screen-content">
   <div class="title-kicker">SIMULADOR GRAVITATORIO</div>
-  <h1>Órbitas</h1><p>Construye tu propio sistema planetario</p>
-  <button id="normalGame" class="mode-card"><svg viewBox="0 0 160 110" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="80" cy="55" rx="68" ry="28" transform="rotate(-25 80 55)"/><ellipse cx="80" cy="55" rx="42" ry="20" transform="rotate(35 80 55)"/></g><circle cx="80" cy="55" r="13" fill="#ffd76a"/><circle cx="132" cy="24" r="7" fill="#9fd8ff"/><circle cx="47" cy="34" r="5" fill="#cdd6ea"/></svg><strong>Juego normal</strong><span>Crear un sistema planetario</span></button>
+  <h1 class="brand-heading"><img src="logo.svg" alt="Orbit WorldBox"></h1><p>Construye tu propio sistema planetario</p>
+  <div class="mode-grid"><button id="normalGame" class="mode-card"><svg viewBox="0 0 160 110" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="80" cy="55" rx="68" ry="28" transform="rotate(-25 80 55)"/><ellipse cx="80" cy="55" rx="42" ry="20" transform="rotate(35 80 55)"/></g><circle cx="80" cy="55" r="13" fill="#ffd76a"/><circle cx="132" cy="24" r="7" fill="#9fd8ff"/><circle cx="47" cy="34" r="5" fill="#cdd6ea"/></svg><strong>Modo libre</strong><span>Crear un sistema planetario</span></button>
+  <button id="solarGame" class="mode-card"><svg viewBox="0 0 160 110" aria-hidden="true"><g fill="none" stroke="#7894ba" stroke-width="1"><ellipse cx="80" cy="55" rx="24" ry="13"/><ellipse cx="80" cy="55" rx="42" ry="25"/><ellipse cx="80" cy="55" rx="62" ry="39"/><ellipse cx="80" cy="55" rx="76" ry="49"/></g><circle cx="80" cy="55" r="12" fill="#ffd76a"/><circle cx="104" cy="55" r="4" fill="#72b6ef"/><circle cx="42" cy="44" r="5" fill="#cf805a"/><circle cx="130" cy="32" r="9" fill="#d5b18a"/><ellipse cx="130" cy="32" rx="15" ry="4" transform="rotate(-25 130 32)" fill="none" stroke="#e8d2a4"/><circle cx="25" cy="89" r="5" fill="#79a8dd"/></svg><strong>Sistema solar</strong><span>Explorar planetas, lunas y mundos enanos</span></button></div>
   <button id="titleLoad" class="ghost menu-small">Cargar partida</button>
   <p id="titleStatus" role="status"></p>
 </section>

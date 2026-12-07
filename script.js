@@ -863,10 +863,10 @@ function update(dt) {
         c.bindCount = 0;
         c._unstable = 0;
         // Se conserva la velocidad natural de la captura: la órbita puede ser elíptica
-        c.name = moonName();
+        if (gameMode !== 'solar') c.name = moonName();
         // Un asteroide que consigue una luna recibe nombre propio (deja de ser "Asteroide N")
         let renamed = false;
-        if (/^Asteroide\s+\d+$/.test(parent.name)) {
+        if (gameMode !== 'solar' && /^Asteroide\s+\d+$/.test(parent.name)) {
           parent.name = properName();
           renamed = true;
           logEvent('nombramiento', parent.name + ' obtuvo nombre propio al capturar una luna',
@@ -1400,7 +1400,7 @@ function buildSettings(container) {
   s3.innerHTML = '<h4>🌌 Física del espacio</h4>';
   makeSlider(s3, { label: 'Suavizado de singularidad', key: 'soft', min: 1, max: 100, step: 1, format: v => (+v).toFixed(0) + ' u' });
   makeSlider(s3, { label: 'Máx. cuerpos', key: 'maxBodies', min: 50, max: 500, step: 10, format: v => (+v).toFixed(0) });
-  makeSlider(s3, { label: 'Límite del sistema (círculo rojo / destrucción)', key: 'killDist', min: 500, max: 5000, step: 100, format: v => (+v).toFixed(0) + ' ×escala' });
+  makeSlider(s3, { label: 'Límite del sistema (círculo rojo / destrucción)', key: 'killDist', min: 500, max: 20000, step: 100, format: v => (+v).toFixed(0) + ' ×escala' });
   const nk = document.createElement('div');
   nk.className = 'note';
   nk.textContent = 'Es el radio del círculo rojo del lienzo: los cuerpos que lo cruzan se destruyen. Las órbitas que lo rebasan se dibujan en rojo.';
@@ -1412,7 +1412,7 @@ function buildSettings(container) {
   const s4 = document.createElement('div');
   s4.className = 'sect';
   s4.innerHTML = '<h4>📷 Cámara y captura de lunas</h4>';
-  makeSlider(s4, { label: 'Zoom mínimo', key: 'zoomMin', min: 0.02, max: 0.5, step: 0.01, format: v => (+v).toFixed(2) + '×' });
+  makeSlider(s4, { label: 'Zoom mínimo', key: 'zoomMin', min: 0.001, max: 0.5, step: 0.001, format: v => (+v).toFixed(2) + '×' });
   makeSlider(s4, { label: 'Zoom máximo', key: 'zoomMax', min: 1, max: 10, step: 0.5, format: v => (+v).toFixed(1) + '×' });
   makeSlider(s4, { label: 'Radio de captura (× Hill)', key: 'captureRadius', min: 0.3, max: 1, step: 0.05, format: v => (+v).toFixed(2) });
   makeSlider(s4, { label: 'Velocidad máxima en captura', key: 'captureSpeed', min: 0.9, max: 1.5, step: 0.05, format: v => (+v).toFixed(2) + '×' });
@@ -1447,7 +1447,7 @@ function buildSettings(container) {
     accumulator = 0; predictionCache = null;
   bodies = []; selected = null; followTarget = null;
     dataWindow.classList.remove('open');
-    seedDemo();
+    seedCurrentMode();
     logEvent('ajustes', 'Escala espacial cambiada', old + '× → ' + CFG.distScale + '× · simulación reiniciada');
     notify('Escala aplicada', 'Simulación reiniciada con escala ' + CFG.distScale + '×', '⚙️');
     closeWindow();
@@ -1464,6 +1464,7 @@ function buildSettings(container) {
   resetBtn.textContent = '↺ Restaurar valores por defecto';
   resetBtn.addEventListener('click', () => {
     Object.assign(CFG, CFG_DEFAULTS);
+    if (gameMode === 'solar') { CFG.killDist = 12000; CFG.zoomMin = Math.min(CFG.zoomMin, cam.zoom); }
     recomputeDerived();
     saveCFG();
     pendingDistScale = CFG.distScale;
@@ -1886,10 +1887,10 @@ document.getElementById('btnReset').addEventListener('click', () => {
   accumulator = 0; predictionCache = null;
   bodies = []; paused = false; selected = null; followTarget = null;
   asteroidSeq = 0; usedNames.clear(); usedMoon.clear();
-  logEvent('reinicio', 'Simulación reiniciada', 'cuerpos borrados y planeta de demostración recreado');
+  logEvent('reinicio', 'Simulación reiniciada', 'sistema inicial del modo recreado');
   document.getElementById('btnPause').textContent = '⏸ Pausa';
   dataWindow.classList.remove('open');
-  seedDemo();
+  seedCurrentMode();
 });
 document.getElementById('btnClear').addEventListener('click', () => {
   accumulator = 0; predictionCache = null;
@@ -1915,10 +1916,7 @@ function loop(t) {
   const elapsed = Math.max(0, Math.min((t - last) / 1000, 0.25));
   last = t;
   try {
-
     if (paused || document.body.classList.contains('title-screen') || !document.getElementById('pauseMenu').hidden) accumulator = 0;
-
-
     else {
       accumulator = Math.min(accumulator + elapsed * timeScale, 16 * PHYSICS_DT);
       while (accumulator + 1e-10 >= PHYSICS_DT) {

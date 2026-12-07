@@ -323,3 +323,9 @@ button.ghost:hover { background: linear-gradient(180deg, #243157, #1a2440); bord
 .pause-card button { padding:12px; font-size:14px; }
 .pause-card small { color:#8394b4; }
 #pauseStatus,#titleStatus { font-size:12px; color:#9fd8ff; max-width:360px; overflow-wrap:anywhere; }
+
+.brand-heading {width:min(580px,90vw); margin:0;}
+.brand-heading img {display:block;width:100%;height:auto;}
+.mode-grid {display:flex;gap:18px;justify-content:center;flex-wrap:wrap;width:100%;}
+.mode-grid .mode-card {width:min(290px,42vw);min-width:0;}
+@media(max-width:520px){.mode-grid .mode-card{width:min(300px,85vw);padding:12px}.mode-card svg{height:65px}.title-screen-content{justify-content:safe center;gap:10px}}
